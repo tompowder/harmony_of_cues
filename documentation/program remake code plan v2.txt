@@ -1343,10 +1343,8 @@ This allows the game to use a shared Effect Reader to process effects from diffe
 
 For example, a reaction can:
 Execute a move.
-Apply a status effect.
 Change a stat.
 Reduce incoming damage.
-Perform other supported effects.
 
 The Effect Reader does not need to know whether an effect originated from a boss reaction, an ability or a move.
 It only needs to read the effect data and execute the appropriate operation.

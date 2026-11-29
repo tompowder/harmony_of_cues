@@ -1167,9 +1167,11 @@ class EncounterService
 
                   $registeredSynergies[] =
                   [
-                     'participant' => $sortedEntities,
-                     'synergy' => collect($synergyMoves)->firstWhere('synergy_id', $synergyId),
-                     'synergy_type' => $synergyType
+                     'participant' => $slectedEntities,
+                     'entities' => $sortedEntities,
+                     'synergy_move' => collect($synergyMoves)->firstWhere('synergy_id', $synergyId),
+                     'synergy_type' => $synergyType,
+                     'rules' => []
                   ];
                }
 
@@ -1201,11 +1203,57 @@ class EncounterService
 
       if(count($registeredSynergies) > 0)
       {
-         foreach ($registeredSynergies as $synergy)
+         foreach ($registeredSynergies as &$synergy)
          {
-            $processedRule = $this->ruleReader($synergy, $encounter);
-            
+            $registeredSynergies['rules'] = $this->ruleReader($synergy, $encounter);
          }
+      }
+
+      foreach ($registeredSynergies as $synergyData)
+      {
+         $participants = $synergyData['participant'];
+         $synergy = $synergyData['synergy_move'];
+         $allowSynergy = true;
+
+         foreach ($participants as $participant)
+         {
+            $entityType = $participant['entity_type'];
+            $index = $participant['index'];
+            $entity = $encounter[$entityType][$index];
+
+            if ($entity['current_stats']['hp'] <= 0)
+            {
+               $allowSynergy = false;
+               break;
+            }
+
+            $move = array_filter($entity['moves'], fn($move) => $move['move_id'] === $entity['selected_move']);
+            $cost = $move['cost'] + $synergy->cost;
+
+            if ($entity['selected_action'] == 'attack' && $entity['current_stats']['hp'] <= $cost)
+            {
+               $encounter[$entityType][$index]['current_stats']['hp'] -= $cost;
+               $allowSynergy = false;
+               break;
+            }
+            else if ($entity['selected_action'] == 'magic' && $entity['current_stats']['mp'] < 0)
+            {
+               $encounter[$entityType][$index]['current_stats']['mp'] -= $cost;
+               $allowSynergy = false;
+               break;
+            }
+         }
+
+         if (!$allowSynergy)
+         {continue;}
+
+         $selfEntity = array_first(array_filter($synergyData['participant'], fn($entity) => $entity['requirement']->participant === 'self'));
+         $entity = $encounter[$selfEntity['entity_type']][$selfEntity['index']];
+
+         $synergyData['targets'] = $this->processTargeting($entity, $encounter, $selfEntity['entity_type']);
+         $synergyData['synergy'] = true;
+
+         $this->MoveExecuter($synergyData, $synergy, $encounter, $selfEntity['entity_type']);
       }
 
       // 4. Entity move execution
@@ -1235,34 +1283,94 @@ class EncounterService
       // check wat a enemies or allies is
       // Check whether the move is Attack, Magic or Piercing.
 
+      if($entityType == 'heroes')
+      {
+         $allies = $encounter['heroes'];
+         $enemies = $encounter['monsters'];
+         $allyType = 'heroes';
+         $enemyType = 'monsters';
+      }
+      elseif($entityType == 'monsters')
+      {
+         $allies = $encounter['monsters'];
+         $enemies = $encounter['heroes'];
+         $allyType = 'monsters';
+         $enemyType = 'heroes';
+      }
+      else
+      {throw new Exception('entity type must be heroes or monsters');}
+
+      $moveType = $move['type'];
+
       // 2.  Determine whether the move is a synergy move.
       // $data['synergy'] determines whether the move is a synergy.
 
-      // If it is not a synergy:
-      // - Retrieve the entity using the move from $data['entity'].
+      if($data['synergy'])
+      {
+         $synergyId = $data['synergy_move']->synergy_id;
+         $rules = $data['rules'];
+         $targets = $data['targets'];
+         $entities = $data['entities'];
+         $targetMode = $targets['target_mode'];
 
-      // If it is a synergy:
-      // - Retrieve the synergy move ID.
-      // - Retrieve the synergy rules.
-      // - Retrieve the original move IDs.
-      // - Retrieve the original targets.
-      // - Retrieve the participant entity IDs.
-      // - Retrieve the participant entities and their current stats.
-      //
-      // These values are available in $data['synergy_data'].
+         if($targets['target_mode'] == 'single')
+         {
+            $targets = $rules['actions']['targets'];
+         }
+         else // if($targets['target_mode'] == 'all')
+         {
+            $targets = $targets['selected'];
+         }
+      }
+      else
+      {
+         $entities = [$data['entity']];
+
+         $targets = $data['entity']['targets']['selected'];
+         $targetMode = $data['entity']['targets']['target_mode'];
+      }
+
+      // $registeredSynergies[] =
+      // [
+      //    'participant' => $slectedEntities,
+      //    'entities' => $sortedEntities,
+      //    'synergy_move' => collect($synergyMoves)->firstWhere('synergy_id', $synergyId),
+      //    'synergy_type' => $synergyType,
+      //    'rules' => [total_state, actions]
+      // ];
+
+      // $actions = [
+      //    'targets' => null, 
+      //    'selected_action' => null, 
+      //    'selected_move' => null, 
+      //    'move_preference' => null
+      // ];
+
+      // 'targets' => 
+      // [
+      //    'selectable' => ['allies' => [], 'enemies' => []], wat the move can hit
+      //    'selected' => ['allies' => [], 'enemies' => []], wat te move will hit
+      //    'target_mode' => 'single'/'all' if it will hit all of the targets or one
+      // ]
 
       // 3. Determine the affected targets.
-      // For normal moves, use $data['entity']['targets'].
-      // For synergy moves, use the synergy move's target
-      // and any additional targeting rules defined in: ['synergy_data']['rules']['actions'].
-      
       // Identify each affected entity using its instance ID.
-      // Retrieve the targets' relevant stats, including HP, Max HP, Defense and Affinity.
+      // Retrieve the targets relevant stats, including HP, Max HP, Defense and Affinity.
+
+      $targetedAllies = array_filter($allies, fn($ally) => in_array($ally['instance_id'], $targets['allies']));
+      $targetedEnemies = array_filter($enemies, fn($enemy) => in_array($enemy['instance_id'], $targets['enemies']));
 
       // 4. Determine how the move should be processed.
       // Check the move's effects for:
       // - Healing effect.
       // - Additional effects that should be applied alongside damage.
+
+      if(!empty($move['effect']))
+      {
+         $moveEffect = json_decode($move['effect'], true);
+
+
+      }
 
       // A move with 0 Power does not perform damage calculations.
       // It only applies its specified effects.
@@ -1272,8 +1380,19 @@ class EncounterService
       // Magic moves use the user's Magic stat.
       // Piercing moves use the highest offensive stat of the user (Attack or Magic).
 
+      if($move['power'] > 0)
+      {
+         if($data['synergy'])
+         {$offensiveStat = $data['synergy_data']['rules']['total_state'];}
+         else if($moveType == 'attack')
+         {$offensiveStat = $data['entity']['total_stats']['attack'];}
+         elseif($moveType == 'magic')
+         {$offensiveStat = $data['entity']['total_stats']['magic'];}
+         elseif($moveType == 'piercing')
+         {$offensiveStat = max($data['entity']['total_stats']['attack'], $data['entity']['total_stats']['magic']);}
+      }
+
       // If the move is a synergy move, replace the user's offensive stat
-      // with the value calculated using: $data['synergy_data']['rules']['calculation'].
       // The participating entities and their stats are available in: $data['synergy_data']['participants'].
 
       // 6. Calculate damage for each target.
@@ -1300,45 +1419,24 @@ class EncounterService
       // Apply all changes to the corresponding entities in $encounter.
       // Ensure all changes are preserved.
       // Return the updated $encounter.
-      
-      if($entityType == 'heroes')
-      {
-         $allies = $encounter['heroes'];
-         $enemies = $encounter['monsters'];
-         $allieIds = array_map(fn($entity) => $entity['instance_id'], $allies);
-         $enemieIds = array_map(fn($entity) => $entity['instance_id'], $enemies);
-      }
-      elseif($entityType == 'monsters')
-      {
-         $allies = $encounter['monsters'];
-         $enemies = $encounter['heroes'];
-         $allieIds = array_map(fn($entity) => $entity['instance_id'], $allies);
-         $enemieIds = array_map(fn($entity) => $entity['instance_id'], $enemies);
-      }
-      else
-      {throw new Exception('entity type must be heroes or monsters');}
 
    }
 
    private function ruleReader(array $synergyData, array $encounter)
    {
-      // 1. Retrieve and decode the synergy rules.
-      // The rules contain:
       // - calculation: Determines how the synergy's stats are calculated.
-      // - actions: Contains additional rules that must be processed.
-
+      // - actions: Contains additional rules.
       $rules = json_decode($synergyData['synergy']['rules']);
 
-      // 2. Process calculation rules.
+      // Process calculation rules.
       // Retrieve the participating entities and their current stats.
       // Determine which stat should be used.
       // Determine the calculation method.
 
       $calculation = $rules['calculation'];
       $calculationMethod = $calculation['method'];
-      $usedStats = collect($synergyData['participant']['total_stats'])->pluck($calculation['stat'])->toArray();
-
-      //'participant', 'synergy', 'synergy_type' 
+      $entities = array_merge($synergyData['entities']['heroes'], $synergyData['entities']['monsters']);
+      $usedStats = collect($entities)->pluck('total_stats.'.$calculation['stat'])->toArray();
       
       // Possible calculation methods:
       // - average: Calculate the average stat of all participants.
@@ -1376,14 +1474,120 @@ class EncounterService
          $totalState = array_first($usedStats);
       }
 
-      
+      $output = ['total_state' => $totalState];
 
-      // 3. Process action rules.
-      // Retrieve all rules defined in $synergyData['rules']['actions'].
-      // Process each action using actionReader().
+      if(!empty($rules['actions']))
+      {
+         $output['actions'] = $this->synergyActionReader($rules['actions'], $synergyData, $encounter);
+      }
 
-      // 4. Return the processed synergy rules.
-      // Return the calculated stats, selected targets
+      return $output;
+   }
+
+   private function synergyActionReader(array $actions, array $synergyData, array $encounter)
+   {
+      $selfEntity = array_first(array_filter($synergyData['participant'], fn($entity) => $entity['requirement']->participant === 'self'));
+      $entity = array_first(array_filter($synergyData['entities'][$selfEntity['entity']['entity_type']], fn($entity) => $entity['instance_id'] === $selfEntity['entity']['instance_id']));
+
+      $entity['selected_move'] = $synergyData['synergy']['move_id'];
+
+      $output = [
+         'targets' => null, 
+         'selected_action' => null, 
+         'selected_move' => null, 
+         'move_preference' => null
+      ];
+
+      if($selfEntity['entity']['entity_type'] == 'heroes')
+      {
+         $allies = $encounter['heroes'];
+         $enemies = $encounter['monsters'];
+      }
+      elseif($selfEntity['entity']['entity_type'] == 'monsters')
+      {
+         $allies = $encounter['monsters'];
+         $enemies = $encounter['heroes'];
+      }
+
+      foreach ($actions as $action)
+      {
+         $actionType = $action['type'];
+         switch ($actionType)
+         {
+            case "stat_target": 
+            {
+               $targetes = $this->processTargeting($entity, $encounter, $selfEntity['entity_type'], $action['target']);
+               $statName = $action['stat']; // (current_hp, current_mp, hp, mp, attack, magic, defense)
+               if(in_array($statName, ['current_hp', 'current_mp']))
+               {
+                  $statType = explode('_', $statName)[1];
+                  $sortState = 'current_stats';
+               }
+               else
+               {
+                  $statType = $statName;
+                  $sortState = 'total_stats';
+               }
+
+               $measure = $action['stat_measure']; // (lowest, highest)
+               $filteredAllies = array_filter($allies, fn($ally) => in_array($ally['instance_id'], $targetes['selectable']['allies']) && $ally['current_stats']['hp'] > 0);
+               $filteredEnemies = array_filter($enemies, fn($enemy) => in_array($enemy['instance_id'], $targetes['selectable']['enemies']) && $enemy['current_stats']['hp'] > 0);   
+
+               $entities = array_merge($filteredAllies, $filteredEnemies);
+               $sort = collect($entities)->sortBy($sortState . "." . $statType); 
+
+               if($measure == 'lowest')
+               {$targetEntity = $sort->first();}
+               else if ($measure == 'highest')
+               {$targetEntity = $sort->last();}
+               else 
+               {throw new Exception('Invalid measure: ' . $measure);}
+
+               $entityType = $targetEntity['entity_type'] == 'monster' ? 'allies' : 'enemies';
+               $output['targets'] = ['target' => $targetEntity['instance_id'], 'entityType' => $entityType];
+
+               break;
+            }
+            case "move_preference":
+            {
+               $output['move_preference'] = $action['value'];
+               break;
+            }
+            case "use_move":
+            {
+               $move = array_first(array_filter($entity['moves'], fn($move) => $move['move_id'] == $action['move_id']));
+               $moveType = $move['type'];
+
+               $moveallowed = false;
+
+               if($moveType == 'attack' )
+               {
+                  if($move['cost'] < $entity['current_stats']['hp'])
+                  {$moveallowed = true;}
+               }
+               else if($moveType == 'magic')
+               {
+                  if(0 < $entity['current_stats']['mp'])
+                  {$moveallowed = true;}
+               }
+               else 
+               {
+                  $moveallowed = true;
+               }
+
+               if($moveallowed)
+               {
+                  $output['selected_action'] = $moveType;
+                  $output['selected_move'] = $move['move_id'];
+               }
+               
+               break;
+            }
+            
+         }
+      }
+
+      return $output;
    }
 
    private function AiReader(array $monster, array $encounter)
