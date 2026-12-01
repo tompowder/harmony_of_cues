@@ -63,8 +63,8 @@ D Update the frontend when the gameState changes.
 2.4 load the game
 D Load the map.
 D Load the player's saved game data.
-  Load required heroes.
-  Calculate hero stats.
+D Load required heroes.
+D Calculate hero stats.
 D Set the initial gameState to Map.
 
 3 map
@@ -110,11 +110,11 @@ D Update the player's coordinates in the session.
   Remove the Recruitment Point after successful recruitment.
 
 3.7 boss point
-start the boss encounter
-prevent Run during a boss encounter
-remove the boss point after the boss is defeated
-Mark the defeated bosses in the player's session
-Ensure defeated boss points do not reapear
+  start the boss encounter
+  prevent Run during a boss encounter
+  remove the boss point after the boss is defeated
+  Mark the defeated bosses in the player's session
+  Ensure defeated boss points do not reapear
 
 3.8 Map Persistence
 D Store the player's current map in the session.
@@ -159,29 +159,29 @@ D Implement boss AI behavior.
   Implement boss reactions to player actions.
 
 4.4 processes/calculate the turn
-  Implement changinge encounter phase logic
-  Implement Run calculations.
-  Implement Skip actions.
-  Prevent running from boss encounters.
+D Implement changinge encounter phase logic
+D Implement Run calculations.
+D Implement Skip actions.
+D Prevent running from boss encounters.
   
-  Implement damage calculations.
-  Implement Defense calculations.
-  Implement affinity calculations.
+D Implement damage calculations.
+D Implement Defense calculations.
+D Implement affinity calculations.
   
-  Implement move effect reader
+D Implement move effect reader
   Implement ability effect reader
   Implement ability events hooks
   
-  Implement synergy detection.
-  Implement synergy participant checks.
-  Implement synergy calculations.
-  Implement synergy execution.
+D Implement synergy detection.
+D Implement synergy participant checks.
+D Implement synergy calculations.
+D Implement synergy execution.
   
   Implement move execution. (dialogue box)
 
 
 4.5 encounter Completion
-  Detect encounter victory and defeat.
+D Detect encounter victory and defeat.
   Process encounter rewards.
   Calculate XP and Gold rewards.
   Check equipment drops.

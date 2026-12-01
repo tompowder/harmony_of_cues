@@ -15,8 +15,14 @@ return new class extends Migration
       {
          $table->id();
          $table->string('name');
-         $table->string('description')->nullable();
+         $table->string('description')->nullable(); 
          $table->json('effect');
+         $table->enum('activation_scope', 
+         [
+            'battle',
+            'always',
+            'map'
+         ]);
          $table->timestamps();
       });
    }

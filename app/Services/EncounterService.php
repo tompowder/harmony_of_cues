@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use Dom\Entity;
 use App\Services\MapService;
 use Exception;
 use Illuminate\Support\Facades\DB;
@@ -10,11 +9,13 @@ use Illuminate\Support\Facades\DB;
 class EncounterService
 {
    private MenuService $MService;
+   private EventService $EService;
    private string $dialogue;
 
    function __construct() 
    {
       $this->MService = new MenuService();
+      $this->EService = new EventService();
    }
 
    public function loadEncounter()
@@ -40,7 +41,7 @@ class EncounterService
       $totalMonsterData = array();
 
       $monsters = DB::table('encounter_monsters')->select(DB::raw("level_schemas.id as level_id, level_schemas.max_hp, level_schemas.max_mp, level_schemas.max_attack, level_schemas.max_magic, level_schemas.max_defense,
-      affinities.id as affinity_id, affinities.name as affinity_name, abilities.name as ability_name, abilities.effect, model_monsters.gold_drop, model_monsters.xp_drop, 
+      affinities.id as affinity_id, affinities.name as affinity_name, abilities.id as ability_id, abilities.name as ability_name, abilities.effect, abilities.activation_scope, model_monsters.gold_drop, model_monsters.xp_drop, 
       model_monsters.id as monster_id, model_monsters.boss, model_monsters.ai, entities.name as monster_name, entities.id as entity_id, encounter_monsters.quantity, encounter_monsters.min_level, encounter_monsters.max_level,
       min_level AS random_level"))->
       leftJoin('model_monsters', 'encounter_monsters.model_monster_id', '=', 'model_monsters.id')->
@@ -48,14 +49,27 @@ class EncounterService
       leftJoin('level_schemas', 'entities.level_schema_id', '=', 'level_schemas.id')->
       leftJoin('affinities', 'entities.affinity_id', '=', 'affinities.id')->
       leftJoin('abilities', 'entities.ability_id', '=', 'abilities.id')->
-      where('encounter_monsters.encounter_id', '=', 5)->get(); // $encounter->id
-      
+      where('encounter_monsters.encounter_id', '=', $encounter->id)->get(); // $encounter->id
+
+      $monsterCopy = $monsters;
+
+      foreach($monsterCopy as $monster)
+      {
+         if($monster->quantity == 1)
+         {continue;}
+
+         for ($x = 1; $x < $monster->quantity; $x++)
+         {
+            $monsters[] = $monster;
+         }
+      }
+
       foreach($monsters as $monster)
       {
          $completeMonster = ['monsterData' => $monster, 'monsterEquipment' => null, 'monsterMoves' => null];
 
          $monsterEquipment = DB::table('equipment_monsters')->select(DB::raw("equipment.id as equipment_id, equipment_monsters.drop_chance, equipment.name as equipment_name, equipment.type, equipment.move_id,
-         affinities.id as affinity_id, affinities.name as affinity_name, abilities.name as ability_name, abilities.effect,
+         affinities.id as affinity_id, affinities.name as affinity_name, abilities.id as ability_id, abilities.name as ability_name, abilities.effect, abilities.activation_scope,
          equipment.boost_hp, equipment.boost_mp, equipment.boost_attack, equipment.boost_magic, equipment.boost_defense"))->
          leftJoin('equipment', 'equipment_monsters.equipment_id', '=', 'equipment.id')->
          leftJoin('affinities', 'equipment.affinity_id', '=', 'affinities.id')->
@@ -63,13 +77,7 @@ class EncounterService
          where('equipment_monsters.model_monster_id', '=', $monster->monster_id)->get(); 
 
          $completeMonster['monsterEquipment'] = $monsterEquipment;
-         $weaponMove = null;
-
-         foreach($monsterEquipment as $monsterEquipment)
-         {
-            if($monsterEquipment->move_id)
-            {$weaponMove = $monsterEquipment->move_id;}
-         }
+         $weaponMoves = $monsterEquipment->map(fn($Equipment) => $Equipment->move_id)->toArray();
          
          $monster->random_level = random_int($monster->min_level, $monster->max_level);
 
@@ -79,7 +87,7 @@ class EncounterService
          leftJoin('affinities', 'moves.affinity_id', '=', 'affinities.id')->
          where('level_schema_moves.level_schema_id', '=', $monster->level_id)->
          where('level_requirement', '<=', $monster->random_level)->
-         orWhere('moves.id', '=', $weaponMove)->
+         orwhereIn('moves.id', $weaponMoves)->
          orderBy('level_requirement', 'desc');
 
          if($monster->boss)
@@ -92,57 +100,14 @@ class EncounterService
          $totalMonsterData[] = $completeMonster;
       }
 
-      $totalheroData = array();
-
-      $heroes = DB::table('saved_heroes')->select(DB::raw("level_schemas.id as level_id, level_schemas.max_hp, level_schemas.max_mp, level_schemas.max_attack, level_schemas.max_magic, level_schemas.max_defense,
-      hero_stat_points.stat_points_hp, hero_stat_points.stat_points_mp, hero_stat_points.stat_points_attack, hero_stat_points.stat_points_magic, hero_stat_points.stat_points_defense,
-      saved_heroes.level, saved_heroes.xp, saved_heroes.id as hero_id, affinities.id as affinity_id, affinities.name as affinity_name, abilities.name as ability_name, abilities.name as ability_name, abilities.effect, entities.name as hero_name, entities.id as entity_id" ))->
-      leftJoin('model_heroes', 'saved_heroes.model_hero_id', '=', 'model_heroes.id')->
-      leftJoin('entities', 'model_heroes.entity_id', '=', 'entities.id')->
-      leftJoin('level_schemas', 'entities.level_schema_id', '=', 'level_schemas.id')->
-      leftJoin('affinities', 'entities.affinity_id', '=', 'affinities.id')->
-      leftJoin('abilities', 'entities.ability_id', '=', 'abilities.id')->
-      leftJoin('hero_stat_points', 'saved_heroes.hero_stat_point_id', '=', 'hero_stat_points.id')->
-      where('saved_heroes.player_id', '=', $player['id'])->get();
-
-      foreach($heroes as $hero)
-      {
-         $totalhero = ['heroData' => $hero, 'heroEquipment' => null, 'heroMoves' => null];
-
-         $heroEquipment = DB::table('equipment_saved_hero')->select(DB::raw("equipment.id as equipment_id, equipment.name as equipment_name, equipment.type, equipment.move_id,
-         affinities.id as affinity_id, affinities.name as affinity_name, abilities.name as ability_name, abilities.effect,
-         equipment.boost_hp, equipment.boost_mp, equipment.boost_attack, equipment.boost_magic, equipment.boost_defense"))->
-         leftJoin('inventories', 'equipment_saved_hero.id', '=', 'inventories.equipment_id')->
-         leftJoin('equipment', 'inventories.equipment_id', '=', 'equipment.id')->
-         leftJoin('affinities', 'equipment.affinity_id', '=', 'affinities.id')->
-         leftJoin('abilities', 'equipment.ability_id', '=', 'abilities.id')->
-         where('equipment_saved_hero.saved_hero_id', '=', $hero->hero_id)->
-         where('inventories.player_id', '=', $player['id'])->get();
-
-         $totalhero['heroEquipment'] = $heroEquipment;
-         $weaponMove = null;
-
-         foreach($heroEquipment as $heroEquipment)
-         {
-            if($heroEquipment->move_id)
-            {$weaponMove = $heroEquipment->move_id;}
-         }
-
-         $heroMoves = DB::table('move_saved_heroes')->select(DB::raw('move_saved_heroes.slot, move_saved_heroes.source, moves.name as move_name, moves.type, 
-         moves.id as move_id, moves.power, moves.effect, moves.cost, moves.category, moves.target, affinities.id as affinity_id, affinities.name as affinity_name'))->
-         leftJoin('moves', 'move_saved_heroes.move_id', '=', 'moves.id')->
-         leftJoin('affinities', 'moves.affinity_id', '=', 'affinities.id')->
-         where('saved_heroes_id', '=', $hero->hero_id)->get();
-
-         $totalhero['heroMoves'] = $heroMoves;
-         $totalheroData[] = $totalhero;
-      }
-
+      $heroes = session()->get('heroes');
       $monsters = $this->processMonster($totalMonsterData);
-      $heroes = $this->processHero($totalheroData);
+      
       $monsterNames = implode(', ', array_map(fn(array $monster) => $monster['monster_name'], $monsters));
 
       $dialogue = $this->MService->processDialogue(['type' => 'encounter' ,'id' => 'encounter_start'], ['monster' => $monsterNames]);
+
+      $this->EService->dispatch('encounter_start');
 
       $encounter = 
       [
@@ -294,7 +259,7 @@ class EncounterService
       }
    }
 
-   private function processHero(array $rawDataHero)
+   public function processHero(array $rawDataHero)
    {
       $processedHeroes = array();
 
@@ -319,12 +284,14 @@ class EncounterService
             'total_stats' => [],
             'current_stats' => [],
             'affinity' => ['affinity_id' => $Hdata->affinity_id, 'affinity_name' => $Hdata->affinity_name],
-            'ability' => ['ability_name' => $Hdata->ability_name, 'ability_effect' => $Hdata->effect],
+            'ability' => ['ability_id' => $Hdata->ability_id, 'ability_name' => $Hdata->ability_name, 'ability_effect' => $Hdata->effect],
             'equipment' => $this->processEquipment($EData),
             'moves' => $this->processMove($MData),
             'selected_hero' => false,
+            'move_preference' => null,
             'selected_action' => null,
             'selected_move' => null,
+            'effects' => [],
             'targets' => 
             [
                'selectable' => ['allies' => [], 'enemies' => []], 
@@ -370,7 +337,7 @@ class EncounterService
             'total_stats' => [],
             'current_stats' => [],
             'affinity' => ['affinity_id' => $Mondata->affinity_id, 'affinity_name' => $Mondata->affinity_name],
-            'ability' => ['ability_name' => $Mondata->ability_name, 'ability_effect' => $Mondata->effect],
+            'ability' => ['ability_id' => $Mondata->ability_id, 'ability_name' => $Mondata->ability_name, 'ability_effect' => $Mondata->effect],
             'gold_drop' => $Mondata->gold_drop,
             'xp_drop' => $Mondata->xp_drop,
             'boss' => $Mondata->boss,
@@ -414,7 +381,7 @@ class EncounterService
             'equipment_name' => $data->equipment_name,
             'type' => $data->type,
             'affinity' => ['affinity_id' => $data->affinity_id, 'affinity_name' => $data->affinity_name],
-            'ability' => ['ability_name' => $data->ability_name, 'ability_effect' => $data->effect],
+            'ability' => ['ability_id' => $data->ability_id, 'ability_name' => $data->ability_name, 'ability_effect' => $data->effect],
             'move_id' => $data->move_id,
             'hp' => $data->boost_hp,
             'mp' => $data->boost_mp,
@@ -515,7 +482,7 @@ class EncounterService
          $stats['total_stats'][$stat] = $total;
       }
 
-      $stats['current_stats']['hp'] = 11;// $stats['total_stats']['hp'];
+      $stats['current_stats']['hp'] = $stats['total_stats']['hp'];
       $stats['current_stats']['mp'] = $stats['total_stats']['mp'];
 
       return $stats;
@@ -954,7 +921,8 @@ class EncounterService
          'menu_x' => 0,
          'menu_y' => 0,
          'dialogue' => null,
-         'encounter' => null
+         'encounter' => null,
+         'heroes' => $encounter['heroes']
       ]);
 
       return new MapService()->loadMap();
@@ -963,6 +931,11 @@ class EncounterService
    // Implement move effect reader
    // Implement ability effect reader
    // Implement ability events hooks
+
+   private function effectReader($data)
+   {
+
+   }
 
    private function resolveEncounter(array $encounter)
    {
@@ -974,7 +947,19 @@ class EncounterService
       // If escape fails, continue resolving the turn.
       // The remaining hero actions are discarded after a failed escape.
 
-      if(in_array(true, array_map(fn($hero) => $hero['selected_action'] == 'Run', $encounter['heroes'])))
+      foreach ($encounter['heroes'] as &$hero)
+      {$encounter['heroes'][$hero['instance_id']]['selected_action'] = strtolower($hero['selected_action']);}
+
+      $allEntities = array_merge($encounter['heroes'], $encounter['monsters']); // if alle monsters and heroes cant slect a move
+      $skipEntities = array_filter($allEntities, fn($entity) => $entity['selected_action'] == 'skip');
+
+      if(count($skipEntities) == count($allEntities))
+      {
+         $encounter['phase'] = 'end_encounter';
+         return $encounter;
+      }
+
+      if(in_array(true, array_map(fn($hero) => $hero['selected_action'] == 'run', $encounter['heroes'])))
       {
          $isBossEncounter = in_array(true, array_map(fn($monster) => $monster['boss'] == true, $encounter['monsters']));
 
@@ -1232,13 +1217,11 @@ class EncounterService
 
             if ($entity['selected_action'] == 'attack' && $entity['current_stats']['hp'] <= $cost)
             {
-               $encounter[$entityType][$index]['current_stats']['hp'] -= $cost;
                $allowSynergy = false;
                break;
             }
-            else if ($entity['selected_action'] == 'magic' && $entity['current_stats']['mp'] < 0)
+            elseif ($entity['selected_action'] == 'magic' && $entity['current_stats']['mp'] <= 0)
             {
-               $encounter[$entityType][$index]['current_stats']['mp'] -= $cost;
                $allowSynergy = false;
                break;
             }
@@ -1247,13 +1230,35 @@ class EncounterService
          if (!$allowSynergy)
          {continue;}
 
+         foreach ($participants as $participant)
+         {
+            $entityType = $participant['entity_type'];
+            $index = $participant['index'];
+            $entity = $encounter[$entityType][$index];
+
+            if ($entity['selected_action'] == 'attack')
+            {$encounter[$entityType][$index]['current_stats']['hp'] -= $cost;}
+            else if ($entity['selected_action'] == 'magic')
+            {$encounter[$entityType][$index]['current_stats']['mp'] -= $cost;}
+         }
+
          $selfEntity = array_first(array_filter($synergyData['participant'], fn($entity) => $entity['requirement']->participant === 'self'));
          $entity = $encounter[$selfEntity['entity_type']][$selfEntity['index']];
 
          $synergyData['targets'] = $this->processTargeting($entity, $encounter, $selfEntity['entity_type']);
          $synergyData['synergy'] = true;
 
-         $this->MoveExecuter($synergyData, $synergy, $encounter, $selfEntity['entity_type']);
+         $encounter = $this->MoveExecuter($synergyData, $synergy, $encounter, $selfEntity['entity_type']);
+         	
+         foreach ($participants as $participant)
+         {
+            $entityType = $participant['entity_type'];
+            $index = $participant['index'];
+
+            $encounter[$entityType][$index]['selected_move'] = null;
+            $encounter[$entityType][$index]['selected_action'] = 'skip';
+         }
+
       }
 
       // 4. Entity move execution
@@ -1268,20 +1273,100 @@ class EncounterService
       // - Otherwise, deduct the HP or MP cost.
       // - Execute the move using the MoveExecuter.
 
+      $order = ['heroes', 'monsters'];
+      usort($entities, function ($a, $b) use ($order)
+      {
+         $pos_a = array_search($a['entity_type'], $order);
+         $pos_b = array_search($b['entity_type'], $order);
+         $type_sort = $pos_a <=> $pos_b;
+
+         if ($type_sort !== 0) 
+         {return $type_sort;}
+
+         return $a['instance_id'] <=> $b['instance_id'];
+      });
+
+      foreach ($entities as $entity)
+      {
+         $entityType = $entity['entity_type'];
+         $index = $entity['index'];
+         $completeEntity = $encounter[$entityType][$index];
+
+         $move = array_first(array_filter($completeEntity['moves'], fn($move) => $move['move_id'] === $completeEntity['selected_move']));
+         $cost = $move['cost'];
+
+         if($completeEntity['selected_action'] == 'skip' || $completeEntity['current_stats']['hp'] <= 0)
+         {continue;}
+
+         if ($completeEntity['selected_action'] == 'attack' && $completeEntity['current_stats']['hp'] > $cost)
+         {$encounter[$entityType][$index]['current_stats']['hp'] -= $cost;}
+         else if ($completeEntity['selected_action'] == 'magic' && $completeEntity['current_stats']['mp'] > 0)
+         {$encounter[$entityType][$index]['current_stats']['mp'] -= $cost;}
+         else
+         {continue;}
+
+         $encounter = $this->MoveExecuter(['synergy' => false, 'entity' => $completeEntity], $move, $encounter, $entityType);
+      }
+
       // 5. End-of-turn processing
       // Prepare the encounter for the next turn.
       // remove selected_action, selected_move, move_preference and clear targets
       // of alle the monster and heroes
 
-      return $encounter;
+      foreach ($entities as $entity)
+      {
+         $entityType = $entity['entity_type'];
+         $index = $entity['index'];
+         
+         $encounter[$entityType][$index]['selected_action'] = null;
+         $encounter[$entityType][$index]['selected_move'] = null;
+         $encounter[$entityType][$index]['move_preference'] = null;
 
+         $encounter[$entityType][$index]['targets'] =
+         [
+            'selectable' => ['allies' => [], 'enemies' => []], 
+            'selected' => ['allies' => [], 'enemies' => []], 
+            'target_mode' => null
+         ];
+      }
+
+      foreach (['heroes' => $encounter['heroes'], 'monsters' => $encounter['monsters']] as $entityType => $entities)
+      {
+         $partyWipe = true;
+
+         foreach ($entities as $entity)
+         {
+            if($entity['current_stats']['hp'] != 0)
+            {
+               $partyWipe = false;
+               break;
+            }
+         }
+
+         if($partyWipe)
+         {
+            $encounter['phase'] = 'end_encounter';
+            return $encounter;
+         }
+      }
+
+      $encounter['phase'] = 'hero_turn';
+
+      foreach ($encounter['heroes'] as $hero)
+      {
+         if($hero['current_stats']['hp'] == 0)
+         {continue;}
+
+         $encounter['heroes'][$hero['instance_id']]['selected_hero'] = true;
+      }
+
+      return $encounter;
    }
 
    private function MoveExecuter(array $data, array $move, array $encounter, string $entityType)
    {
       // 1. Determine enemies, allies and move type
       // check wat a enemies or allies is
-      // Check whether the move is Attack, Magic or Piercing.
 
       if($entityType == 'heroes')
       {
@@ -1313,11 +1398,11 @@ class EncounterService
          $entities = $data['entities'];
          $targetMode = $targets['target_mode'];
 
-         if($targets['target_mode'] == 'single')
+         if($targetMode == 'single')
          {
             $targets = $rules['actions']['targets'];
          }
-         else // if($targets['target_mode'] == 'all')
+         else // if($targetMode == 'all')
          {
             $targets = $targets['selected'];
          }
@@ -1330,32 +1415,8 @@ class EncounterService
          $targetMode = $data['entity']['targets']['target_mode'];
       }
 
-      // $registeredSynergies[] =
-      // [
-      //    'participant' => $slectedEntities,
-      //    'entities' => $sortedEntities,
-      //    'synergy_move' => collect($synergyMoves)->firstWhere('synergy_id', $synergyId),
-      //    'synergy_type' => $synergyType,
-      //    'rules' => [total_state, actions]
-      // ];
-
-      // $actions = [
-      //    'targets' => null, 
-      //    'selected_action' => null, 
-      //    'selected_move' => null, 
-      //    'move_preference' => null
-      // ];
-
-      // 'targets' => 
-      // [
-      //    'selectable' => ['allies' => [], 'enemies' => []], wat the move can hit
-      //    'selected' => ['allies' => [], 'enemies' => []], wat te move will hit
-      //    'target_mode' => 'single'/'all' if it will hit all of the targets or one
-      // ]
-
       // 3. Determine the affected targets.
       // Identify each affected entity using its instance ID.
-      // Retrieve the targets relevant stats, including HP, Max HP, Defense and Affinity.
 
       $targetedAllies = array_filter($allies, fn($ally) => in_array($ally['instance_id'], $targets['allies']));
       $targetedEnemies = array_filter($enemies, fn($enemy) => in_array($enemy['instance_id'], $targets['enemies']));
@@ -1392,9 +1453,6 @@ class EncounterService
          {$offensiveStat = max($data['entity']['total_stats']['attack'], $data['entity']['total_stats']['magic']);}
       }
 
-      // If the move is a synergy move, replace the user's offensive stat
-      // The participating entities and their stats are available in: $data['synergy_data']['participants'].
-
       // 6. Calculate damage for each target.
       // Base Damage = Offensive Stat × Move Power × Affinity Multiplier
       // Determine Effective Defense:
@@ -1402,24 +1460,69 @@ class EncounterService
       // - Magic: Target Defense × 0.5.
       // - Piercing: 0 Defense.
 
-      // Final Damage = Base Damage - Effective Defense
-      // The minimum damage dealt by a damaging move is 1.
+      if($moveType == 'attack')
+      {
+         $defenseMultiplier = 1;
+      }
+      elseif($moveType == 'magic')
+      {
+         $defenseMultiplier = 0.5;
+      }
+      elseif($moveType == 'piercing')
+      {
+         $defenseMultiplier = 0;
+      }
+      else
+      {throw new Exception('move type not found: ' . $moveType);}
+
+      if($move['power'] <= 0)
+      {return $encounter;}
+
+      $affinityMultipliers = DB::table('affinity_relationships')->select(DB::raw("affinity_id, target_affinity_id, multiplier"))->
+      where('affinity_id', '=', $move['affinity']['affinity_id'])->get();
+
+      foreach ([$allyType => $targetedAllies, $enemyType => $targetedEnemies] as $targetKey => $targetType)
+      {
+
+         foreach ($targetType as $entity)
+         {
+            $affinityId = null;
+
+            foreach ($entity['equipment'] as $equipment)
+            {
+               if(isset($equipment['affinity']['affinity_id']))
+               {
+                  $affinityId = $equipment['affinity']['affinity_id'];
+                  break;
+               }
+            }
+
+            $affinityId = $affinityId ?? $entity['affinity']['affinity_id'];
+
+            $affinityMultiplier = $affinityMultipliers->filter(fn($affinity) => $affinity->target_affinity_id == $affinityId);
+            $affinityMultiplier = count($affinityMultiplier) != 0 ? $affinityMultiplier->first()->multiplier : 1;
+            $damage = round(($offensiveStat * $move['power'] * $affinityMultiplier) - ($entity['total_stats']['defense'] * $defenseMultiplier));
+
+            $damage = $entity['current_stats']['hp'] >= $damage ? $damage : $entity['current_stats']['hp'];
+            $damage = $damage > 1 ? $damage : 1;
+
+            $current_hp = $encounter[$targetKey][$entity['instance_id']]['current_stats']['hp'];
+            $current_hp -= $damage;
+            $current_hp > $entity['total_stats']['hp'] ? $entity['total_stats']['hp'] : $current_hp;
+
+            $encounter[$targetKey][$entity['instance_id']]['current_stats']['hp'] = $current_hp;
+         }
+      }
+      
+
       // Do not calculate Affinity Multipliers or Effective Defense for healing moves.
 
-      // 7. Apply the calculated damage or healing to each target.
-      // Ensure HP cannot exceed the target's maximum HP.
-      // Ensure HP cannot fall below 0.
-
-      // 8. Apply additional move effects.
+      // 7. Apply additional move effects.
       // Process any additional effects defined in move.effect.
       // These can include status Stat modifications, Damage reduction.
       // Store the applied effects in entity['effects'] in $encounter.
 
-      // 9. Update the encounter and return the result.
-      // Apply all changes to the corresponding entities in $encounter.
-      // Ensure all changes are preserved.
-      // Return the updated $encounter.
-
+      return $encounter;
    }
 
    private function ruleReader(array $synergyData, array $encounter)
