@@ -932,9 +932,28 @@ class EncounterService
    // Implement ability effect reader
    // Implement ability events hooks
 
+   // on encouter loading activate AbilityManager
+   private function processAbilities(array $encounter)
+   {
+      // get all of the Abilities from encounter
+      // from the entities and equipment
+
+      //then for every ability use effectReader
+   }
+
+   private function processReactions(array $monsters)
+   {
+      // when a monster is a boss look true the ai and get any reactions there are
+   }
+
    private function effectReader($data)
    {
+      // split the effect into triggers => [], conditions => [], effects => [], execution => []
+   }
 
+   private function processStatChangeEffects()
+   {
+      
    }
 
    private function resolveEncounter(array $encounter)

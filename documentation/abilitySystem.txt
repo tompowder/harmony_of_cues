@@ -1,0 +1,327 @@
+i am making abilities for my game work but i am not sure how to do it i have send you my plan so far. the iedee is at the start of an 
+Encounter/map/game i will set up all the corect abilities using a the function effectReader. effectReader will bracke down the effect 
+and turn it into functions that are then set into the event the function will call things like MoveExecuter to use a 
+move or add buffs/debuffs to an entity 'effects' => [] or end combat and somtimes there are conditions like a stat threshold 
+or the turn_count can you help me make a plan of how this can work?
+i want you to first make a full stap plan
+i was looking true som of your errors i got and if you dont compleat a resonds in 10000ms 
+you will be timed out and brouser freazes so try to not make your responds too long.
+
+Ability System – Architecture Plan
+
+1. Main concept
+
+The game uses a shared Effect System.
+Abilities, move effects and eventually boss reactions will use the same system to interpret JSON and execute effects.
+
+The general process is:
+
+Ability JSON
+|
+processAbilities
+|
+Ability / Boss Reaction
+|
+EffectReader
+|
+EventService
+Dispatches events to registered listeners
+|
+conditionsReader
+Checks whether the effect can activate
+|
+EffectExecutor
+Executes the requested effect
+|
+Game Services
+MoveExecutor, StatService, EncounterService, etc.
+
+The important principle is that the EffectReader doesn't execute game actions itself. It interprets the configuration and prepares the necessary event callbacks.
+
+
+2. Responsibilities of each service
+
+These are the responsibilities we have discussed.
+
+Service | Responsibility
+processAbilities | Collects abilities
+EventService | Registers, removes and dispatches event listeners
+AbilityManager | Manages abilities belonging to entities and their lifecycle
+EffectReader | Reads effect JSON and prepares callbacks and manages registration/lifecycle
+conditionsReader | Evaluates ability conditions
+EffectExecutor | Executes effects based on their type
+
+EventService
+
+there is already this service:
+
+class EventService
+{
+   private array $listeners = [];
+
+   public function listen(
+      string $event,
+      callable $callback,
+      string $id = ''
+   ): string {
+      $id = $id ?: uniqid();
+
+      $this->listeners[$event][$id] = $callback;
+
+      return $id;
+   }
+
+   public function unsubscribe(string $event, string $id): void
+   {
+      unset($this->listeners[$event][$id]);
+   }
+
+   public function unsubscribeAll(string $event): void
+   {
+      unset($this->listeners[$event]);
+   }
+
+   public function dispatch(string $event, mixed $data = null): void
+   {
+      foreach ($this->listeners[$event] ?? [] as $callback) {
+         $callback($data);
+      }
+   }
+}
+
+conditionsReader is also alredy made as it is curendly use by boss strategies/phases
+but is designed to also be used by abilities
+
+adjustments can be made if needed.
+
+3. Ability structure
+
+An entity can have multiple abilities.
+Abilities can originate from three sources:
+   The entity itself.
+   Its weapon.
+   Its armor.
+
+a weapon can have a Ability but i want armor to primary have an ability
+keep the ability information attached to its original source.
+
+For example, the entity:
+php
+
+'ability' => [
+   'ability_id' => $Hdata->ability_id,
+   'ability_name' => $Hdata->ability_name,
+   'ability_effect' => $Hdata->effect
+],
+
+Equipment:
+php
+
+'ability' => [
+   'ability_id' => $data->ability_id,
+   'ability_name' => $data->ability_name,
+   'ability_effect' => $data->effect
+],
+
+The AbilityManager will collect these abilities and prepare them for execution.
+This means EffectReader doesn't need to know whether an ability came from equipment or the entity.
+
+
+4. ability migration
+
+this is the ability migration as it will be in the database.
+
+$table->string('name');
+$table->string('description')->nullable(); 
+$table->json('effect');
+$table->enum('activation_scope', 
+[
+	'battle',
+	'always',
+	'map'
+]);
+
+
+Scope | Meaning | Example
+
+always | Available throughout the game | Dual Wielding
+battle | Only available during encounters | Burning Body
+map | Only available on the map | not yet added
+
+Equipment abilities are only available while their equipment is equipped.
+
+Moves and boss reactions will only be used during encounters.
+Ability lifecycle
+
+Activation types
+
+Type | Behaviour | Example
+once | Activates once when conditions are met | Burning Resolve
+persistent | Maintains effects while conditions are true | Pack Hunter
+repeated | Executes whenever the trigger occurs and conditions are met | Burning Body
+
+Game initialization
+Register always abilities.
+Register map abilities when entering the map.
+
+Encounter initialization
+Collect entity abilities.
+Collect weapon abilities.
+Collect armor abilities.
+
+Encounter ends
+Unregister battle listeners.
+Remove temporary battle effects.
+Keep permanent abilities registered.
+
+Equipment cannot change during an encounter.
+When equipment changes outside combat, its associated abilities must be updated accordingly.
+
+5. triggers
+
+abilities and reactions use triggers
+
+there are two types of triggers:
+trigger: The initial event that activates the ability.
+update_trigger: An additional event that updates or recalculates the ability.
+
+An ability can only have these two event definitions, but both can independently listen for events.
+Some possible events:
+
+Event | When it occurs
+encounter_start | Encounter begins
+taking_damage | Entity receives damage
+dealing_damage | Entity deals damage
+hp_changed | Entity's HP changes
+turn_start | Turn begins
+turn_end | Turn ends
+
+6. conditions
+
+conditions are use by a more thing than abilities like strategies and hero recruitment
+
+conditions | Meaning | Example
+move_type | the type of move (attack, magic, piercing) | Burning Body
+same_type_allies_alive | that that an ally of the same id is alive | Pack Hunter
+stat_threshold | if a stat is above or below a set percent (hp_percent, mp_percent) | Burning Resolve
+turn_count | if the amount of turns is above or below a set number | Coward
+phase | the curend phase the monster is in (only for bosses) | target_weakest (strategy) 
+party_level | if the average level of alle allies is above or below a set number | (hero recruitment)
+monster_defeat_count | if the amount of monsters defeat by the player is above or below a set number | (hero recruitment)
+gold_amount | if the amount of gold the player has is above or below a set number | (hero recruitment)
+
+7. effects
+
+when the triger and condisons are validated the effect of the ability can be aplied
+effects are use by abilities, moves, reactions
+
+Effect | Meaning | Example
+use_move | use a extra move | Burning Body
+stat_change | increase or decrease the stat total by a amount or percentage | Burning Resolve
+damage_modifier | increase or decrease the amount of damage is taken by a amount or percentage | Fire Guard
+flee | end the encounter witout a run check | Coward
+equipment_rule | change how equipment works | Layered Armor
+affinity_change | changes the affinity of the target (move/entities) | Prismatic Beam (move)
+
+8. examples
+the data of a hero
+$hero =
+[
+   'instance_id' => count($processedHeroes),
+   'hero_id' => $Hdata->hero_id,
+   'entity_id' => $Hdata->entity_id,
+   'entity_type' => 'hero',
+   'hero_name' => $Hdata->hero_name,
+   'level' => $Hdata->level,
+   'xp' => $Hdata->xp,
+   'base_stats' => [],
+   'points_stats' => [],
+   'equipment_stats' => [],
+   'total_stats' => [],
+   'current_stats' => [],
+   'affinity' => ['affinity_id' => $Hdata->affinity_id, 'affinity_name' => $Hdata->affinity_name],
+   'ability' => ['ability_id' => $Hdata->ability_id, 'ability_name' => $Hdata->ability_name, 'ability_effect' => $Hdata->effect],
+   'equipment' => $this->processEquipment($EData),
+   'moves' => $this->processMove($MData),
+   'selected_hero' => false,
+   'move_preference' => null,
+   'selected_action' => null,
+   'selected_move' => null,
+   'effects' => [],
+   'targets' => 
+   [
+      'selectable' => ['allies' => [], 'enemies' => []], 
+      'selected' => ['allies' => [], 'enemies' => []], 
+      'target_mode' => null
+   ]
+];
+
+seeder exsamel
+
+[
+   'id' => 1,
+   'name' => 'Burning Body',
+   'activation_scope' => 'battle',
+   'description' => 'Attackers receive damage when physically attacking the target',
+   'effect' => json_encode(['triggers' => ['trigger' => 'taking_damage'] , 'conditions' => [['type' => 'move_type', 'move_type' => 'attack']], 'effects' => [['type' => 'use_move', 'target' => 'attacker', 'move_id' => 12]], 'execution' => ['activation_type' => 'repeated']])
+],
+[
+   'id' => 2,
+   'name' => 'Self Necromancy',
+   'activation_scope' => 'battle',
+   'description' => 'When the user is defeated it will continue to attack until all of the users ally are defeated',
+   'effect' => json_encode(['triggers' => ['trigger' => 'defeated_skip'], 'effects' => [['type' => 'use_move', 'target' => 'random_enemy', 'move_id' => 13]], 'execution' => ['activation_type' => 'repeated']]),
+],
+[
+   'id' => 3,
+   'name' => 'Pack Hunter',
+   'activation_scope' => 'battle',
+   'description' => 'Become stronger when another ally of the same type is alive.',
+   'effect' => json_encode(['triggers' => ['trigger' => 'encounter_start', 'update_trigger' => 'ally_defeated'], 'conditions' => [['type' => 'same_type_allies_alive', 'value' => true]], 'effects' => [['type' => 'stat_change', 'operator' => '*', 'stat' => 'attack', 'value' => 1.3, 'target' => 'self']], 'execution' => ['activation_type' => 'persistent']])
+],
+[
+   'id' => 4,
+   'name' => 'Dual Wielding',
+   'activation_scope' => 'always',
+   'description' => 'Allows the user to use 2 weapons.',
+   'effect' => json_encode(['triggers' => ['trigger' => 'equipment_check'], 'effects' => [['type' => 'equipment_rule', 'slot' => 'weapon', 'maximum' => 2]], 'execution' => ['activation_type' => 'persistent']])
+],
+[
+   'id' => 5,
+   'name' => 'Layered Armor',
+   'activation_scope' => 'always',
+   'description' => 'Allows the user to use 2 armors.',
+   'effect' => json_encode(['triggers' => ['trigger' => 'equipment_check'], 'effects' => [['type' => 'equipment_rule', 'slot' => 'armor', 'maximum' => 2]], 'execution' => ['activation_type' => 'persistent']])
+],
+[
+   'id' => 6,
+   'name' => 'Fire Guard',
+   'activation_scope' => 'battle',
+   'description' => 'Reduce the amount of Fire damage taken.',
+   'effect' => json_encode(['triggers' => ['trigger' => 'taking_damage'], 'effects' => [['type' => 'damage_modifier', 'applies_to' => ['affinity' => 'Fire'], 'operator' => '*', 'value' => 0.75]], 'execution' => ['activation_type' => 'repeated']])
+],
+[
+   'id' => 7,
+   'name' => 'Burning Resolve',
+   'activation_scope' => 'battle',
+   'description' => 'The user becomes stronger when badly injured.',
+   'effect' => json_encode(['triggers' => ['trigger' => 'hp_changed'], 'conditions' => [['type' => 'stat_threshold', 'stat' => 'hp_percent', 'operator' => '<=', 'value' => 40]], 'effects' => [['type' =>'stat_change', 'operator' => '*', 'stat' => 'attack', 'value' => 1.3, 'target' => 'self'], ['type' => 'enable_synergy', 'enable' => true, 'value' => 1]], 'execution' => ['duration' => 'battle', 'activation_type' => 'once']])
+],
+[
+   'id' => 8,
+   'name' => 'Coward',
+   'activation_scope' => 'battle',
+   'description' => 'Will run away after 5 turns.',
+   'effect' => json_encode(['triggers' => ['trigger' => 'turn_end'], 'conditions' => [['type' => 'turn_count', 'operator' => '>=', 'value' => 5]], 'effects' => [['type' => 'flee', 'target' => 'self']], 'execution' => ['activation_type' => 'once']])
+]
+
+an effects from a moves
+
+Pommel-Strike
+'effects' => [['type' => 'stat_modifier', 'stat' => 'attack', 'operator' => '*', 'value' => 0.85, 'target' => 'enemy', 'duration' => ['value' => 2, 'unit' => 'turns']]]
+
+Magic-Barrier
+'effects' => [['type' => 'damage_modifier', 'applies_to' => ['move_type' => 'magic'], 'operator' => '*', 'value' => 0.75, 'duration' => ['value' => 5, 'unit' => 'turns']]]
+
+Prismatic Beam
+'effects' => [['type' => 'affinity_change', 'affinity' => 'user_affinity', 'target' => 'moves',  'duration' => ['value' => 1, 'unit' => 'moves']]]

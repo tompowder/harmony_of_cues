@@ -1326,6 +1326,10 @@ Example: json
             "type": "use_move",
             "target": "self", 
             "move_id": 9 // Guard
+         },
+         "execution":
+         {
+            "activation_type": "repeated"
          }
       }
    ]
