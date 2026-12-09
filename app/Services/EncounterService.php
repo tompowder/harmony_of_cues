@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Services\MapService;
+use Dom\Entity;
 use Exception;
 use Illuminate\Support\Facades\DB;
 
@@ -107,8 +108,6 @@ class EncounterService
 
       $dialogue = $this->MService->processDialogue(['type' => 'encounter' ,'id' => 'encounter_start'], ['monster' => $monsterNames]);
 
-      $this->EService->dispatch('encounter_start');
-
       $encounter = 
       [
          'heroes' => $heroes,
@@ -118,6 +117,9 @@ class EncounterService
       ];
 
       $encounter = $this->selectNextHero($encounter, -1);
+      $encounter = $this->processAbilities($encounter);
+
+      $this->EService->dispatch('encounter_start', $encounter);
 
       session([
          'encounter' => $encounter,
@@ -284,14 +286,14 @@ class EncounterService
             'total_stats' => [],
             'current_stats' => [],
             'affinity' => ['affinity_id' => $Hdata->affinity_id, 'affinity_name' => $Hdata->affinity_name],
-            'ability' => ['ability_id' => $Hdata->ability_id, 'ability_name' => $Hdata->ability_name, 'ability_effect' => $Hdata->effect],
+            'abilities' => [],
             'equipment' => $this->processEquipment($EData),
             'moves' => $this->processMove($MData),
             'selected_hero' => false,
             'move_preference' => null,
             'selected_action' => null,
             'selected_move' => null,
-            'effects' => [],
+            'status_effects' => [],
             'targets' => 
             [
                'selectable' => ['allies' => [], 'enemies' => []], 
@@ -307,6 +309,9 @@ class EncounterService
          $hero['points_stats'] = $stats['points_stats'];
          $hero['total_stats'] = $stats['total_stats'];
          $hero['current_stats'] = $stats['current_stats'];
+
+         $mainAbility = ['ability_id' => $Hdata->ability_id, 'ability_name' => $Hdata->ability_name, 'ability_effect' => $Hdata->effect];
+         $hero['abilities'] = $this->getEntitiyAbilities($mainAbility, $EData);
 
          $processedHeroes[] = $hero;
       }
@@ -337,7 +342,7 @@ class EncounterService
             'total_stats' => [],
             'current_stats' => [],
             'affinity' => ['affinity_id' => $Mondata->affinity_id, 'affinity_name' => $Mondata->affinity_name],
-            'ability' => ['ability_id' => $Mondata->ability_id, 'ability_name' => $Mondata->ability_name, 'ability_effect' => $Mondata->effect],
+            'abilities' => [],
             'gold_drop' => $Mondata->gold_drop,
             'xp_drop' => $Mondata->xp_drop,
             'boss' => $Mondata->boss,
@@ -347,7 +352,7 @@ class EncounterService
             'move_preference' => null,
             'selected_action' => null,
             'selected_move' => null,
-            'effects' => [],
+            'status_effects' => [],
             'targets' => 
             [
                'selectable' => ['allies' => [], 'enemies' => []], 
@@ -363,10 +368,48 @@ class EncounterService
          $monster['total_stats'] = $stats['total_stats'];
          $monster['current_stats'] = $stats['current_stats'];
 
+         $mainAbility = ['ability_id' => $Mondata->ability_id, 'ability_name' => $Mondata->ability_name, 'ability_effect' => $Mondata->effect];
+         $monster['abilities'] = $this->getEntitiyAbilities($mainAbility, $EData);
+
          $processedMonsters[] = $monster;
       }
 
       return $processedMonsters;
+   }
+
+   private function getEntitiyAbilities(array $mainAbility, object $equipmentData)
+   {
+      $abilities = [];
+      
+      if($mainAbility['ability_id'] != null)
+      {
+         $abilities[] = 
+         [
+            'ability_id' => $mainAbility['ability_id'],
+            'ability_name' => $mainAbility['ability_name'],
+            'ability_effect' => $mainAbility['ability_effect'],
+            'ability_source' => 'entity', 
+            'event_id' => null
+         ];
+      }
+      
+
+      foreach ($equipmentData as $data)
+      {
+         if(!isset($data->ability_id))
+         {continue;}
+
+         $abilities[] = 
+         [
+            'ability_id' => $data->ability_id, 
+            'ability_name' => $data->ability_name,
+            'ability_effect' => $data->effect,
+            'ability_source' => 'equipment',
+            'event_id' => null
+         ];
+      }
+
+      return $abilities;
    }
 
    private function processEquipment(object $rawDataEquipment)
@@ -381,7 +424,6 @@ class EncounterService
             'equipment_name' => $data->equipment_name,
             'type' => $data->type,
             'affinity' => ['affinity_id' => $data->affinity_id, 'affinity_name' => $data->affinity_name],
-            'ability' => ['ability_id' => $data->ability_id, 'ability_name' => $data->ability_name, 'ability_effect' => $data->effect],
             'move_id' => $data->move_id,
             'hp' => $data->boost_hp,
             'mp' => $data->boost_mp,
@@ -927,60 +969,282 @@ class EncounterService
 
       return new MapService()->loadMap();
    }
-   
-   // Implement move effect reader
-   // Implement ability effect reader
-   // Implement ability events hooks
 
-   // on encouter loading activate AbilityManager
+   // $eventContext = [
+   //  'trigger_source' => [
+   //    'type' => 'entity',
+   //    'entity_type' => 'monsters',
+   //    'instance_id' => 'monster_5'
+   //   ],
+   //   'target' => [
+   //       'type' => 'entity',
+   //       'entity_type' => 'heroes',
+   //       'instance_id' => 'hero_2'
+   //   ],
+   //   'payload' => [
+   //       'damage' => 20,
+   //       'move_id' => 8,
+   //       'move_type' => 'attack'
+   //   ]
+   // ];
+   //
+   // when the event is trigger check if the entity has anything to whith the trigger
+   // 
+   // i am making an event system for to make the Abilities work in my game and 
+   // i have a problem for ability like Burning Body it uses a move and has "slected_entity": "attacker" 
+   // but i dont know how the to get the data of the "attacker"
+
    private function processAbilities(array $encounter)
    {
-      // get all of the Abilities from encounter
-      // from the entities and equipment
-
-      $entities = [];
 
       foreach (['heroes', 'monsters'] as $entityType) 
       {
-         foreach ($encounter[$entityType] as $index => $entity) 
+         foreach ($encounter[$entityType] as $entity) 
          {
-            if (empty($entity['selected_move'])) 
-            {continue;}
+            $completeAbilities = $entity['abilities'];
 
-            $entities[] = 
-            [
-               'instance_id' => $entity['instance_id'],
-               'entity_type' => $entityType,
-               'ability' => [$entity['ability']],
-               'entity_data' => $entity,
-            ];
-
-            foreach ($entity['equipment'] as $equipment) 
+            foreach ($completeAbilities as $key => &$ability)
             {
-               if (!empty($equipment['ability'])) 
-               {
-                  $entities['ability'][] = $equipment['ability'];
-               }
+               $effectSource = ['type' => 'ability', 'id' => $ability['ability_id']];
+               $idStart = "({$entityType[0]}:{$entity['instance_id']}:A:{$key})";
+
+               $eventId = $this->setUpEffectEvents($ability['ability_effect'], $entity['instance_id'], $entityType, $effectSource, $idStart);
+               
+               $ability['event_id'] = $eventId;
+            }
+
+            $encounter[$entityType][$entity['instance_id']]['abilities'] = $completeAbilities;
+         }
+      }
+
+      return $encounter;
+   }
+
+   private function processReactions(array $encounter)
+   {
+      $monsters = $encounter['monsters'];
+
+      foreach ($monsters as $monster) 
+      {
+         $ai = $monster['ai'];
+
+         if(!isset($ai['reactions']))
+         {
+            continue;
+         }
+      
+         $reactions = $ai['reactions'];
+
+         foreach ($reactions as $key => $reaction)
+         {
+            $effectSource = ['type' => 'reaction', 'id' => $key];
+            $idStart = "(m:{$monster['instance_id']}:A:{$key})";
+
+            $eventId = $this->setUpEffectEvents($reaction['effect'], $monster['instance_id'], 'monsters', $effectSource, $idStart);
+            
+            $ability['event_id'] = $eventId;
+
+            $encounter['monsters'][$monster['instance_id']]['abilities'][] = $reaction; // not a great way of doing it
+         }
+
+      }
+
+      return $encounter;
+   }
+
+   private function setUpEffectEvents(string $effect, string $instanceId, string $entityType, array $effectSource, string $idStart)
+   {
+      $effectData = json_decode($effect, true);
+      
+      $function = function(array $encounter, array $data) use ($instanceId, $entityType, $effect, $effectSource)
+      {
+         $effectData = 
+         [
+            'effect' => $effect, 
+            'instance_id' => $instanceId, 
+            'entity_type' => $entityType, 
+            'effect_source' => $effectSource
+         ];
+
+         $encounterService = new EncounterService();
+         [$output, $encounter] = $encounterService->effectReader($encounter, $data, $effectData);
+         return [$output, $encounter];
+      };
+
+      $eventId = $this->EService->listen($effectData['triggers']['trigger'], $function, $idStart);
+
+      return $eventId;
+   }
+
+
+   // $data = ['phase', 'target', 'used_trigger', 'effect_source' => ['type', 'id']]
+   private function effectReader(array $encounter, array $data, array $effectData)
+   {
+      $effectData['effect'] = json_decode($effectData['effect'], true);
+
+      $triggers = $effectData['effect']['triggers'];
+      $conditions = $effectData['effect']['conditions'];
+      $conditionLogic = $effectData['effect']['condition_logic'] ?? 'AND';
+      $effects = $effectData['effect']['effects'];
+      $execution = $effectData['effect']['execution'];
+
+      $activation = $execution['activation_type'];
+
+      $entity = $encounter[$effectData['entity_type']][$effectData['instance_id']];
+      $extraData = ['instance_id' => $effectData['instance_id'], 'entity_type' => $effectData['entity_type'], 'entity' => $entity];
+
+      $totalData = array_merge($data, $extraData);
+
+      $conditionData = ['entity' => $totalData['entity'], 'entity_type' => $totalData['entity_type'], 'phase' => $totalData['phase'] ?? null];
+      $output = $this->conditionsReader($conditions, $encounter, $conditionData, $conditionLogic);
+
+      if(!$output)
+      {
+         if($activation == 'persistent')
+         {
+            $statusEffects = array_filter($entity['status_effects'], fn($effect) => $effect['effect_source'] != $totalData['effect_source']);
+            $encounter[$totalData['entity_type']][$totalData['instance_id']]['status_effects'] = $statusEffects;
+         }
+
+         return;
+      }
+
+      $effectDatas = 
+      [
+         'synergy' => false, 
+         'entity' => $totalData['entity'], 
+         'instance_id' => $totalData['instance_id'],
+         'target' => $totalData['target'] ?? null, 
+         'duration' => $execution['duration'] ?? null,
+         'entity_type' => $totalData['entity_type'],
+         'effect_source' => $effectData['effect_source']
+      ];
+
+      [$output, $encounter] = $this->proscessEffect($effects, $encounter, $effectDatas);
+
+      if($activation == 'once' || ($activation == 'persistent' && isset($triggers['update_trigger'])))
+      {
+         $this->EService->unsubscribe($triggers['trigger'], ''); // get the id of the event
+      }
+
+      if(isset($triggers['update_trigger']))
+      {
+         if($totalData['used_trigger'] == $triggers['update_trigger'])
+         {return [$output, $encounter];}
+
+         $entityData = $effectData['instance_id'];
+         $ability = $effectData['effect'];
+
+         $function = function(array $encounter, array $data) use ($entityData, $ability)
+         {
+            $effectData = ['effect' => $ability, 'instance_id' => $entityData['instance_id'], 'entity_type' => $entityData['entity_type']];
+
+            $encounterService = new EncounterService();
+            [$output, $encounter] = $encounterService->effectReader($encounter, $data, $effectData);
+            return [$output, $encounter];
+         };
+
+         $eventIds[] = $this->EService->listen($triggers['update_trigger'], $function);
+      }
+
+      return [$output, $encounter];
+   }
+
+   // data = ['synergy', 'entity', 'target', 'duration', 'entity_type', 'effect_source' => ['type', 'id']]
+   private function proscessEffect(array $effects, array $encounter, array $data)
+   {
+      $output = [];
+
+      foreach ($effects as $effect)
+      {
+         switch ($effect['type'])
+         {
+            case 'use_move':
+            {
+               $move = DB::table('moves')->select(DB::raw("moves.name as move_name, moves.type, moves.id as move_id, moves.power, moves.effect, 
+               moves.cost, moves.category, moves.target, affinities.id as affinity_id, affinities.name as affinity_name"))->
+               leftJoin('affinities', 'moves.affinity_id', '=', 'affinities.id')->
+               where('id', '=', $effect['move_id'])->get();
+
+               $processedMove = $this->processMove($move)[0];
+               $moveData = ['synergy' => $data['synergy'], 'entity' => $data['entity']];
+               $encounter = $this->MoveExecuter($moveData, $processedMove, $encounter, $data['entity_type']);
+               break;
+            }
+            case 'stat_change':
+            {
+               $statData = ['entity' => $data['entity'], 'target' => $data['target'], 'duration' => $data['duration'], 'entity_type' => $data['entity_type']];
+               $encounter = $this->processStatusEffect($effect, $statData, $encounter);
+               break;
+            }
+            case 'flee':
+            {
+               $encounter['phase'] = 'end_encounter';
+               break;
+            }
+            case 'enable_synergy':
+            {
+               break;
+            }
+            case 'damage_modifier':
+            {
+               break;
+            }
+            case 'equipment_rule':
+            {
+               break;
+            }
+            case 'affinity_change':
+            {
+               break;
             }
          }
       }
 
-      //then for every ability use effectReader
+      return [$output, $encounter];
    }
 
-   private function processReactions(array $monsters)
+   // ['entity', 'entity_type', 'target', 'duration', 'effect_source' => ['type', 'id']]
+   private function processStatusEffect(array $effect, array $data, array $encounter)
    {
-      // when a monster is a boss look true the ai and get any reactions there are
-   }
 
-   private function effectReader($data)
-   {
-      // split the effect into triggers => [], conditions => [], effects => [], execution => []
-   }
+      if ($data['effect_source']['type'] == 'move')
+      {
 
-   private function processStatChangeEffects()
-   {
+      }
+      else if ($data['effect_source']['type'] == 'ability')
+      {
+
+      }
       
+      $encounter[$data['entity_type']][$data['entity']['instance_id']]['status_effects'][] =  // need to use target
+      [
+         'type' => $effect['type'],
+         'effect' => $effect,
+         'duration' => $data['duration'] ?? null,
+         'effect_source' => $data['effect_source']
+      ];
+
+      return $encounter;
+   }
+
+   private function readStatusEffect(array $effect, array $data)
+   {
+      $statName = $effect['stat'];
+
+      $entityStat = $data['entity']['total_stats'][$statName];
+
+      $buffStat = $this->changeValues($entityStat, $effect['operator'], $effect['value']);
+
+      if(in_array($statName, ['hp', 'mp']))
+      {
+         $changedAmount = $buffStat - $entityStat;
+         $currentStat = $data['entity']['current_stats'][$statName] + $changedAmount;
+      }
+
+      $output = ['total_stats' => [], 'current_stats' => []];
+
+      return $output;
    }
 
    private function resolveEncounter(array $encounter)
@@ -999,6 +1263,7 @@ class EncounterService
       $allEntities = array_merge($encounter['heroes'], $encounter['monsters']); // if alle monsters and heroes cant slect a move
       $skipEntities = array_filter($allEntities, fn($entity) => $entity['selected_action'] == 'skip');
 
+      // when all entities skip it ends the encounter
       if(count($skipEntities) == count($allEntities))
       {
          $encounter['phase'] = 'end_encounter';
@@ -1409,6 +1674,7 @@ class EncounterService
       return $encounter;
    }
 
+   // data = ['synergy', 'rules', 'targets, 'synergy_data', 'entities', 'entity', 'target_mode']
    private function MoveExecuter(array $data, array $move, array $encounter, string $entityType)
    {
       // 1. Determine enemies, allies and move type
@@ -1436,6 +1702,7 @@ class EncounterService
       // 2.  Determine whether the move is a synergy move.
       // $data['synergy'] determines whether the move is a synergy.
 
+      
       if($data['synergy'])
       {
          $synergyId = $data['synergy_move']->synergy_id;
@@ -1457,8 +1724,16 @@ class EncounterService
       {
          $entities = [$data['entity']];
 
-         $targets = $data['entity']['targets']['selected'];
-         $targetMode = $data['entity']['targets']['target_mode'];
+         if(isset($data['targets']))
+         {
+
+         }
+         else
+         {
+            $targets = $data['entity']['targets']['selected'];
+            $targetMode = $data['entity']['targets']['target_mode'];
+         }
+
       }
 
       // 3. Determine the affected targets.
@@ -1554,7 +1829,9 @@ class EncounterService
 
             $current_hp = $encounter[$targetKey][$entity['instance_id']]['current_stats']['hp'];
             $current_hp -= $damage;
-            $current_hp > $entity['total_stats']['hp'] ? $entity['total_stats']['hp'] : $current_hp;
+            $current_hp = $current_hp > $entity['total_stats']['hp'] ? $entity['total_stats']['hp'] : $current_hp;
+
+            $current_hp = 0 > $current_hp ? 0 : $current_hp;
 
             $encounter[$targetKey][$entity['instance_id']]['current_stats']['hp'] = $current_hp;
          }
@@ -1571,11 +1848,12 @@ class EncounterService
       return $encounter;
    }
 
+   // $data = ['synergy', 'entities', 'participant']
    private function ruleReader(array $synergyData, array $encounter)
    {
       // - calculation: Determines how the synergy's stats are calculated.
       // - actions: Contains additional rules.
-      $rules = json_decode($synergyData['synergy']['rules']);
+      $rules = json_decode($synergyData['synergy']['rules'], true);
 
       // Process calculation rules.
       // Retrieve the participating entities and their current stats.
@@ -1653,8 +1931,9 @@ class EncounterService
          foreach ($phases as $phase)
          {
             $conditionLogic = $phase['condition_logic'] ?? 'AND';
+            $data = ['entity' => $monster, 'entity_type' => 'monsters', 'phase' => null];
 
-            $condition = $this->conditionsReader($phase['conditions'], $encounter, $monster, $conditionLogic);
+            $condition = $this->conditionsReader($phase['conditions'], $encounter, $data, $conditionLogic);
 
             if($condition)
             {
@@ -1710,7 +1989,8 @@ class EncounterService
             if(isset($strategy['conditions']))
             {
                $conditionLogic = $strategy['condition_logic'] ?? 'AND';
-               $condition = $this->conditionsReader($strategy['conditions'], $encounter, $monster, $conditionLogic);
+               $data = ['entity' => $monster, 'entity_type' => 'monsters', 'phase' => $monster['phase'] ?? ''];
+               $condition = $this->conditionsReader($strategy['conditions'], $encounter, $data, $conditionLogic);
             }
             if($condition)
             {$checkedStrategies[] = $strategy;}
@@ -1807,22 +2087,26 @@ class EncounterService
 
       return $monster;
    }
-
-   private function conditionsReader(array $conditions, array $encounter, array $data, string $conditionLogic)
+   
+   // $data = ['entity', 'entity_type', 'phase'];
+   private function conditionsReader(array $conditions, array $encounter, array $data, string $conditionLogic = 'AND')
    {
       foreach ($conditions as $condition) 
       {
+         $entity = $data['entity'];
+         $allies = $encounter[$data['entity_type']];
+
          $conditionType = $condition['type'];
          switch ($conditionType)
          {
             case "move_type": // Attack, Magic, Piercing
             {
-               $result = $data['move_type'] == $condition['move_type'];
+               $result = $entity['move_type'] == $condition['move_type'];
                break;
             }
             case "same_type_allies_alive":
             {
-               $amount = count(array_filter($data['allies'], fn($ally) => $ally['entity_id'] == $data['entity_id']));
+               $amount = count(array_filter($allies, fn($ally) => $ally['entity_id'] == $entity['entity_id'] && $ally['current_stats']['hp'] > 0));
                $result = ($amount >= 2) == $condition['value'];
                break;
             }
@@ -1833,13 +2117,13 @@ class EncounterService
                if(in_array($statName, ['hp_percent', 'mp_percent'])) // percentage stats
                {
                   $statType = explode('_', $statName)[0];
-                  $current = $data['current_stats'][$statType];
-                  $total = $data['total_stats'][$statType];
+                  $current = $entity['current_stats'][$statType];
+                  $total = $entity['total_stats'][$statType];
 
                   $stat = $current / $total * 100;
                }
                else // regular stats
-               {$stat = $data['total_stats'][$statName];}
+               {$stat = $entity['total_stats'][$statName];}
                
                $result = $this->compareValues($stat, $condition['operator'], $condition['value']);
                break;
@@ -1856,7 +2140,7 @@ class EncounterService
             }
             case "party_level": // int
             {
-               $partyLevels = array_map(fn($ally) => $ally['level'], $data['allies']);
+               $partyLevels = array_map(fn($ally) => $ally['level'], $allies);
                $averagePartyLevel = array_sum($partyLevels) / count($partyLevels);
 
                $result = $this->compareValues($averagePartyLevel, $condition['operator'], $condition['value']);
@@ -1866,7 +2150,7 @@ class EncounterService
             {
                $defeatedMonster = DB::table('player_defeated_monsters')
                ->where('model_monster_id', '=', $condition['monster_id'])
-               ->where('player_id', '=', $data['player_id'])->first();
+               ->where('player_id', '=', session()->get('player'))->first();
 
                $amount = $defeatedMonster->amount ?? 0;
 
@@ -1875,7 +2159,10 @@ class EncounterService
             }
             case "gold_amount": // int
             {
-               $result = $this->compareValues($data['value'], $condition['operator'], $condition['value']);
+               $player = DB::table('players')
+               ->where('user_id', '=', session()->get('player'))->first();
+
+               $result = $this->compareValues($player->gold, $condition['operator'], $condition['value']);
                break;
             }
             default:
@@ -1898,7 +2185,7 @@ class EncounterService
       {return false;}
    }
 
-   
+   // data = ['synergy', 'entity_type']
    private function actionsReader(array $actions, array $data, array $encounter)
    {
       $entity = $data['entity'];
@@ -2076,5 +2363,15 @@ class EncounterService
       };
    }
 
-   
+   private function changeValues(int|float $value1, string $operator, int|float $value2)
+   {
+      return match ($operator) 
+      {
+         '*' => $value1 * $value2,
+         '/' => $value1 / $value2,
+         '+'  => $value1 + $value2,
+         '-' => $value1 - $value2,
+         default => throw new Exception('Invalid comparison operator: ' . $operator),
+      };
+   }
 }

@@ -262,7 +262,7 @@ class MoveSeeder extends Seeder
             'name' => 'Holy Water',
             'type' => 'magic',
             'power' => 4,
-            'effect' => json_encode(['type' => 'use_move', 'target' => 'self_and_allies', 'move_id' => 5]),
+            'effect' => json_encode(['type' => 'use_move', 'target' => ['entity_type' => 'allies', 'slected_entity' => 'alle'] , 'move_id' => 5]),
             'description' => 'Deals magic Water damage and restores HP to all allies.',
             'cost' => 0,
             'category' => 'balanced',

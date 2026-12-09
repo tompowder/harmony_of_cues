@@ -20,14 +20,14 @@ class AbilitySeeder extends Seeder
             'name' => 'Burning Body',
             'activation_scope' => 'battle',
             'description' => 'Attackers receive damage when physically attacking the target',
-            'effect' => json_encode(['triggers' => ['trigger' => 'taking_damage'] , 'conditions' => [['type' => 'move_type', 'move_type' => 'attack']], 'effects' => [['type' => 'use_move', 'target' => 'attacker', 'move_id' => 12]], 'execution' => ['activation_type' => 'repeated']])
+            'effect' => json_encode(['triggers' => ['trigger' => 'taking_damage'] , 'conditions' => [['type' => 'move_type', 'move_type' => 'attack']], 'effects' => [['type' => 'use_move', 'target' => ['entity_type' => 'enemies', 'slected_entity' => 'attacker'], 'move_id' => 12]], 'execution' => ['activation_type' => 'repeated']])
          ],
          [
             'id' => 2,
             'name' => 'Self Necromancy',
             'activation_scope' => 'battle',
             'description' => 'When the user is defeated it will continue to attack until all of the users ally are defeated',
-            'effect' => json_encode(['triggers' => ['trigger' => 'defeated_skip'], 'effects' => [['type' => 'use_move', 'target' => 'random_enemy', 'move_id' => 13]], 'execution' => ['activation_type' => 'repeated']]),
+            'effect' => json_encode(['triggers' => ['trigger' => 'defeated_skip'], 'effects' => [['type' => 'use_move', 'target' => ['entity_type' => 'enemies', 'slected_entity' => 'random'], 'move_id' => 13]], 'execution' => ['activation_type' => 'repeated']]),
          ],
          [
             'id' => 3,

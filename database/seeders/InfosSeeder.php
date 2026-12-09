@@ -137,48 +137,55 @@ class InfosSeeder extends Seeder
          ],
          [
             'id' => 18,
+            'info_type' => 'synergy',
+            'info_condition' => 'pristine',
+            'info_title' => 'Prismatic Beam',
+            'info_text' => "Combination: of 2X Arcane-Bolt.\nEffect: changes the affinity to the users."
+         ],
+         [
+            'id' => 19,
             'info_type' => 'other',
             'info_condition' => 'pristine',
             'info_title' => 'alpha map',
             'info_text' => "No particularly powerful monsters inhabit this area."
          ],
          [
-            'id' => 19,
+            'id' => 20,
             'info_type' => 'other',
             'info_condition' => 'pristine',
             'info_title' => 'beta map',
             'info_text' => ""
          ],
          [
-            'id' => 20,
+            'id' => 21,
             'info_type' => 'other',
             'info_condition' => 'pristine',
             'info_title' => 'gamma map',
             'info_text' => ""
          ],
          [
-            'id' => 21,
+            'id' => 22,
             'info_type' => 'monster',
             'info_condition' => 'wild',
             'info_title' => 'golden goblin',
             'info_text' => "There is a rare chance of finding a Golden Goblin in these woods.\nIt will flee after a while, but defeat it before it escapes to earn a rich reward."
          ],
          [
-            'id' => 22,
+            'id' => 23,
             'info_type' => 'monster',
             'info_condition' => 'wild',
             'info_title' => 'metal slime',
             'info_text' => "There is a rare chance of finding a Metal Slime in these woods.\nIts defenses are formidable, but defeating it will earn you a rich reward."
          ],
          [
-            'id' => 23,
+            'id' => 24,
             'info_type' => 'monster',
             'info_condition' => 'wild',
             'info_title' => 'water djinn',
             'info_text' => "There is a rare chance of finding a Water Djinn in these woods.\nBeware its powerful magic. Defeating it may reward you with valuable equipment."
          ],
          [
-            'id' => 24,
+            'id' => 25,
             'info_type' => 'boss',
             'info_condition' => 'wild',
             'info_title' => 'mystery knight',

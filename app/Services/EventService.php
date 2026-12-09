@@ -2,13 +2,15 @@
 
 namespace App\Services;
 
+use App\Services\EncounterService;
+
 class EventService
 {
    private array $listeners = [];
 
    public function listen(string $event, callable $callback, string $id = ''): string
    {
-      $id = $id ?: uniqid();
+      $id = $id . uniqid() ?: uniqid();
       
       $this->listeners[$event][$id] = $callback;
 
@@ -25,9 +27,19 @@ class EventService
       unset($this->listeners[$event]);
    }
 
-   public function dispatch(string $event, mixed $data = null): void
+   public function dispatch(string $event, array $encounter, array $eventContext = [])
    {
-      foreach ($this->listeners[$event] ?? [] as $callback) 
-      {$callback($data);}
+      $allOutput = [];
+
+      foreach ($this->listeners[$event] ?? [] as $key => $callback) 
+      {
+         $eventContext = array_merge($eventContext, ['event_id' => $key, 'used_trigger' => $event]);
+
+         [$output, $encounter] = $callback($encounter, $eventContext);
+
+         $allOutput[] = $output;
+      }
+
+      return [$allOutput, $encounter];
    }
 }

@@ -163,6 +163,7 @@ D Implement changinge encounter phase logic
 D Implement Run calculations.
 D Implement Skip actions.
 D Prevent running from boss encounters.
+D when all entities skip it ends the encounter
   
 D Implement damage calculations.
 D Implement Defense calculations.
@@ -330,5 +331,6 @@ D Insufficient HP and MP.
   Information discovered.
 
   11 bugfix
-  make it so that quantity in encounter_monsters works
-  make it so that 2 weapon moves can be on the same entity
+D make it so that quantity in encounter_monsters works
+D make it so that 2 weapon moves can be on the same entity
+  make it so that a monster/hero cant slect a dead entity using a single move
