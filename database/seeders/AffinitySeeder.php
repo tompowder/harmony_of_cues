@@ -15,11 +15,11 @@ class AffinitySeeder extends Seeder
    {
       DB::table('affinities')->insert(
       [
-         ['id' => 1, 'name' => 'Fire'],
-         ['id' => 2, 'name' => 'Water'],
-         ['id' => 3, 'name' => 'Nature'],
-         ['id' => 4, 'name' => 'None'],
-         ['id' => 5, 'name' => 'Metal']
+         ['id' => 1, 'name' => 'fire'],
+         ['id' => 2, 'name' => 'water'],
+         ['id' => 3, 'name' => 'nature'],
+         ['id' => 4, 'name' => 'none'],
+         ['id' => 5, 'name' => 'metal']
       ]);
 
       $effective = 1.50;

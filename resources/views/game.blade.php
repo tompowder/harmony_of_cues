@@ -7,23 +7,23 @@
   </head>
 <body class="body" id="body">
 
-   <form method="POST" action="{{ route('logout') }}">
-      @csrf
-      <button type="sumit">logout</button>
-   </form><br>
+  <form method="POST" action="{{ route('logout') }}">
+    @csrf
+    <button type="sumit">logout</button>
+  </form><br>
 
-   <input type="number" id="x" value="{{ $coordinates["x"] }}"><br>
-   <input type="number" id="y" value="{{ $coordinates["y"] }}"><br>
+  <input type="number" id="x" value="{{ $coordinates["x"] }}"><br>
+  <input type="number" id="y" value="{{ $coordinates["y"] }}"><br>
 
-   <div style="font-family:Consolas, monospace" id="display">
-   @forelse($display as $displayPart)
-   {!! $displayPart !!} <br>
-   @empty 
-      there are no map
-   @endforelse
+  <div style="font-family:Consolas, monospace" id="display">
+  @forelse($display as $displayPart)
+  {!! $displayPart !!} <br>
+  @empty 
+    there are no map
+  @endforelse
 
-   {!! $script !!}
-   </div>
+  {!! $script !!}
+  </div>
     
 </body>
 

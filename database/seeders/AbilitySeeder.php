@@ -55,7 +55,7 @@ class AbilitySeeder extends Seeder
             'name' => 'Fire Guard',
             'activation_scope' => 'battle',
             'description' => 'Reduce the amount of Fire damage taken.',
-            'effect' => json_encode(['triggers' => ['trigger' => 'taking_damage'], 'effects' => [['type' => 'damage_modifier', 'applies_to' => ['affinity' => 'Fire'], 'operator' => '*', 'value' => 0.75]], 'execution' => ['activation_type' => 'repeated']])
+            'effect' => json_encode(['triggers' => ['trigger' => 'taking_damage'], 'conditions' => [['type' => 'move_affinity', 'affinity' => 'fire']], 'effects' => [['type' => 'damage_modifier', 'operator' => '*', 'value' => 0.75]], 'execution' => ['activation_type' => 'repeated']])
          ],
          [
             'id' => 7,
