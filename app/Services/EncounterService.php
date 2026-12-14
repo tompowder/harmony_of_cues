@@ -1005,7 +1005,12 @@ class EncounterService
 
       [$allOutput, $encounter] = $this->EService->dispatch($trigger, $encounter, $eventContext);
 
-      return [$allOutput[0], $encounter];
+      if($allOutput == null)
+      {$output = [];}
+      else
+      {$output = $allOutput[0];}
+
+      return [$output, $encounter];
    }
 
    // 'event_context' = >[

@@ -3,10 +3,13 @@
 namespace App\Services;
 
 use App\Services\EncounterService;
+use App\Services\MenuService;
+use App\Services\encounter\AbilityService;
+use Exception;
 
 class EventService
 {
-   private array $listeners = [];
+   public array $listeners = [];
 
    public function listen(string $event, callable $callback, string $id = ''): string
    {
@@ -31,12 +34,16 @@ class EventService
    {
       $allOutput = [];
 
+      $eventContext = array_merge($eventContext, ['event_service' => $this, 'menu_service' => new MenuService()]);
+
       foreach ($this->listeners[$event] ?? [] as $key => $callback) 
       {
          $eventContext = array_merge($eventContext, ['event_id' => $key, 'used_trigger' => $event]);
 
          [$output, $encounter] = $callback($encounter, $eventContext);
 
+         $output['dialogue'] = $eventContext['menu_service']->dialogue ?? null;
+                  
          $allOutput[] = $output;
       }
 
@@ -84,5 +91,45 @@ class EventService
       }
 
       return [$allOutput, $encounter];
+   }
+
+   function useEventContext(array $encounter, string $trigger, array $data)
+   {
+
+      switch ($trigger)
+      {
+         case 'taking_damage':
+         {
+            $target = ['entity_type' => $data['target']['entity_type'], 'instance_id' => $data['target']['instance_id']];
+            $triggerSource = ['entity_type' => $data['source']['entity_type'], 'instance_id' => $data['source']['instance_id']];
+            break;
+         }
+         case 'dealing_damage':
+         {
+            $target = ['entity_type' => $data['target']['entity_type'], 'instance_id' => $data['target']['instance_id']];
+            $triggerSource = ['entity_type' => $data['source']['entity_type'], 'instance_id' => $data['source']['instance_id']];
+            break;
+         }
+         default:
+         {throw new Exception('Unknown trigger source: ' . $trigger);}
+      }
+
+      $payload = $data['payload'] ?? [];
+
+      $eventContext = 
+      [
+         'trigger_source' => $triggerSource,
+         'target' => $target,
+         'payload' => $payload
+      ];
+
+      [$allOutput, $encounter] = $this->dispatch($trigger, $encounter, $eventContext);
+
+      if($allOutput == null)
+      {$output = [];}
+      else
+      {$output = $allOutput[0];}
+
+      return [$output, $encounter];
    }
 }

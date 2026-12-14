@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Services\EncounterService;
+use App\Services\encounter\LoadEncounterService;
 use App\Services\MenuService;
 
 class MapService
@@ -85,7 +86,7 @@ class MapService
    private function activateEncounterPoint() 
    {
       session(["gameState" => "encounter"]);
-      $encounterService = new EncounterService();
+      $encounterService = new EncounterService();// new LoadEncounterService();
       return $encounterService->loadEncounter();
    }
 

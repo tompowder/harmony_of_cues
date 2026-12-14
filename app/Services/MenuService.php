@@ -4,6 +4,8 @@ namespace App\Services;
 
 class MenuService
 {
+   public string $dialogue;
+
    public function handleInput(array $offset = ['x' => 0, 'y' => 0]) 
    {
       return ["display" => '', "coordinates" => ''];

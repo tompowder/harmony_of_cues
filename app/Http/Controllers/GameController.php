@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use App\Services\MapService;
 use App\Services\EncounterService;
 use App\Services\MenuService;
+use App\Services\encounter\LoadEncounterService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
 use Exception;
@@ -130,7 +131,7 @@ class GameController extends Controller
       }
       else if($gameState == "encounter")
       {
-         $encounterService = new EncounterService();
+         $encounterService = new EncounterService();// new LoadEncounterService();
          $output = $encounterService->handleInput($offset);
       }
       else if($gameState == "menu")
