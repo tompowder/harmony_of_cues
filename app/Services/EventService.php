@@ -53,7 +53,8 @@ class EventService
    public function dispatchOne(string $event, string $id, array $encounter, array $eventContext)
    {
       // $id = "({m or h}:{entity id}:{a or r}:{event key})";
-      // $eventContext = 'event_context' => [
+      // $eventContext = 'event_context' => 
+      // [
       //  'trigger_source' => [
       //    'entity_type' => 'monsters',
       //    'instance_id' => '5'
@@ -61,7 +62,8 @@ class EventService
       //   'target' => [
       //       'entity_type' => 'heroes',
       //       'instance_id' => '2'
-      //   ],
+      //   ]
+      // ]
 
       $splitId = explode(':', $id);
       $triggerSource = $eventContext['event_context']['trigger_source'];
@@ -77,11 +79,11 @@ class EventService
             $splitId[1] === $id[1];
 
          return $output;
-      }, ARRAY_FILTER_USE_BOTH);
+      }, ARRAY_FILTER_USE_BOTH) ?? [];
 
       $allOutput = [];
 
-      foreach ($events ?? [] as $key => $callback) 
+      foreach ($events as $key => $callback) 
       {
          $eventContext = array_merge($eventContext, ['event_id' => $key, 'used_trigger' => $event]);
 

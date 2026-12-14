@@ -905,6 +905,8 @@ class EncounterService
    {
       [$encounter, $coordinates] = $this->getEncounterState($offset);
 
+      $encounter = $this->processAbilities($encounter);
+
       $phase = $encounter['phase'];
 
       if($phase == 'hero_turn')
@@ -1122,7 +1124,7 @@ class EncounterService
       $effectData['effect'] = json_decode($effectData['effect'], true);
 
       $triggers = $effectData['effect']['triggers'];
-      $conditions = $effectData['effect']['conditions'];
+      $conditions = $effectData['effect']['conditions'] ?? null;
       $conditionLogic = $effectData['effect']['condition_logic'] ?? 'AND';
       $effects = $effectData['effect']['effects'];
       $execution = $effectData['effect']['execution'];
@@ -1147,7 +1149,12 @@ class EncounterService
          'phase' => $payload['phase'] ?? null, 
       ];
 
-      $output = $this->conditionsReader($conditions, $encounter, $conditionData, $conditionLogic);
+      if($conditions == null)
+      {$output = true;}
+      else
+      {
+         $output = $this->conditionsReader($conditions, $encounter, $conditionData, $conditionLogic);
+      }
 
       if(!$output)
       {
