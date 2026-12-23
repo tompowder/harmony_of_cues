@@ -129,7 +129,7 @@ D Implement random encounter selection.
   Implement random encounter can be empty
   
 D Load the monsters data to the selected encounter.
-  Load monster abilities.
+D Load monster abilities.
 D Load monster moves.
 D Load monster equipment.
 D Display the encounter screen.
@@ -156,7 +156,7 @@ D Implement strategies move/target slect
   
 D Implement boss phase changes.
 D Implement boss AI behavior.
-  Implement boss reactions to player actions.
+D Implement boss reactions to player actions.
 
 4.4 processes/calculate the turn
 D Implement changinge encounter phase logic
@@ -333,4 +333,5 @@ D Insufficient HP and MP.
   11 bugfix
 D make it so that quantity in encounter_monsters works
 D make it so that 2 weapon moves can be on the same entity
-  make it so that a monster/hero cant slect a dead entity using a single move
+  make it so that a monster cant slect a dead entity using a single move
+  make it so that when an ability has update_trigger that it wont get reset on the next turn

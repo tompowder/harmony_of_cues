@@ -4,6 +4,7 @@ namespace App\Services\encounter;
 
 use Exception;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use App\Services\encounter\EncounterService;
 use App\Services\MenuService;
 use App\Services\EventService;
@@ -40,12 +41,15 @@ class ResolveEncounterService
         // when all entities skip it ends the encounter
         if(count($skipEntities) == count($allEntities))
         {
+            Log::info("end the encounter no move can be made");
             $encounter['phase'] = 'end_encounter';
             return $encounter;
         }
 
         if(in_array(true, array_map(fn($hero) => $hero['selected_action'] == 'run', $encounter['heroes'])))
         {
+            Log::info("check if the hero(es) can run away");
+
             $isBossEncounter = in_array(true, array_map(fn($monster) => $monster['boss'] == true, $encounter['monsters']));
 
             if(!$isBossEncounter)
@@ -62,10 +66,13 @@ class ResolveEncounterService
 
                 if($escape)
                 {
+                    Log::info("successfully escaped");
                     $encounter['phase'] = 'end_encounter';
                     return $encounter;
                 }
             }
+
+            Log::info("failed to escaped");
         }
 
         // 2. Synergy detection and validation
@@ -104,10 +111,14 @@ class ResolveEncounterService
 
         $synergyPotential = DB::table('synergy_moves')->select("synergy_id")->
         whereIn('synergy_moves.move_id', $selectedMoveIds)->distinct()->pluck('synergy_id')->toArray();
-        $registeredSynergies = [];      
+        $registeredSynergies = [];
+
+        Log::info("check for synergies");
 
         if(!empty($synergyPotential))
         {
+            Log::info("potential synergy found");
+
             $requirements = DB::table('synergy_moves')->select('id', 'synergy_id', 'move_id', 'participant')->
             whereIn('synergy_id', $synergyPotential)->
             orderBy('id')->get()->groupBy('synergy_id')->toArray();
@@ -146,8 +157,17 @@ class ResolveEncounterService
                 if (!$allMovesFound) 
                 {continue;}
 
+                // check if a self synergy can be trigered
                 if (count($synergyRequirements) === 1)
-                {}// #todo add self synergy check/abilities
+                {
+                    $selfSynergyEntity = $encounter[$entity['entity_type']['instance_id']];
+
+                    $data['synergy_id'] = $synergyId;
+
+                    $output = $this->EncounterService->readStatusEffect($selfSynergyEntity, $data, 'enable_synergy');
+                    if(!$output)
+                    {continue;}
+                }
 
                 $selfEntities = array_filter($matchingEntities, fn($entity) => $entity['requirement']->participant === 'self');
                 $otherEntities = array_filter($matchingEntities, fn($entity) => $entity['requirement']->participant !== 'self');
@@ -235,11 +255,15 @@ class ResolveEncounterService
                         else
                         {$synergyType = 'monster';}
 
+                        $synergyData = collect($synergyMoves)->firstWhere('synergy_id', $synergyId);
+
+                        Log::info("synergy confirmed {$synergyData->move_name}");
+
                         $registeredSynergies[] =
                         [
                             'participant' => $slectedEntities,
                             'entities' => $sortedEntities,
-                            'synergy_move' => collect($synergyMoves)->firstWhere('synergy_id', $synergyId),
+                            'synergy_move' => $synergyData,
                             'synergy_type' => $synergyType,
                             'rules' => []
                         ];
@@ -333,6 +357,7 @@ class ResolveEncounterService
             $synergyData['targets'] = $this->EncounterService->processTargeting($entity, $encounter, $selfEntity['entity_type']);
             $synergyData['synergy'] = true;
 
+            Log::info("execut synergy {$synergy->move_name}");
             $encounter = $this->MoveExecuter($synergyData, $synergy, $encounter, $selfEntity['entity_type']);
                 
             foreach ($participants as $participant)
@@ -390,6 +415,8 @@ class ResolveEncounterService
             else
             {continue;}
 
+            $moveUserName = $completeEntity['monster_name'] ?? $completeEntity['hero_name'];
+            Log::info("{$moveUserName} uses move {$move['move_name']}");
             $encounter = $this->MoveExecuter(['synergy' => false, 'entity' => $completeEntity], $move, $encounter, $entityType);
         }
 
@@ -444,6 +471,8 @@ class ResolveEncounterService
 
             $encounter['heroes'][$hero['instance_id']]['selected_hero'] = true;
         }
+
+        $encounter = $this->EncounterService->updateTurnDuration($encounter);
 
         return $encounter;
     }
@@ -506,6 +535,12 @@ class ResolveEncounterService
 
         }
 
+        foreach($entities as &$entity);
+        {
+            $this->EncounterService->readStatusEffect($entity, [], 'stat_change');
+        }
+        
+
         // 3. Determine the affected targets.
         // Identify each affected entity using its instance ID.
 
@@ -530,14 +565,13 @@ class ResolveEncounterService
 
             $effectData = 
             [
-                'effect_target' => ['allies' => $targetedAllies, 'enemies' => $targetedEnemies], 
-                'total_entity' => ['entity_type' => $entityType, 'instance_id' => $data['entity']['instance_id'] ?? null, 'entity' => $data['entity']],
-                'target_entity' => null,
                 'entity_source' => ['entity_type' => $entityType, 'instance_id' => $data['entity']['instance_id'] ?? null],
+                'effect_target' => ['allies' => $targetedAllies, 'enemies' => $targetedEnemies], 
+                'effect_source' => ['type' => 'move', 'id' => $move['move_id']],
                 'duration' => $moveEffect['duration'] ?? null,
-                'effect_source' => ['type' => 'move', 'id' => $move['move_id']]
             ];
 
+            Log::info("applied a effect");
             $encounter = $this->EncounterService->processStatusEffect($moveEffect, $effectData, $encounter);
         }
 
@@ -594,54 +628,87 @@ class ResolveEncounterService
 
             foreach ($targetType as $entity)
             {
+                $this->EncounterService->readStatusEffect($entity, [], 'stat_change');
+                $this->EncounterService->readStatusEffect($entity, [], 'affinity_change');
+
                 $affinityId = null;
 
                 foreach ($entity['equipment'] as $equipment)
                 {
-                if(isset($equipment['affinity']['affinity_id']))
-                {
-                    $affinityId = $equipment['affinity']['affinity_id'];
-                    break;
-                }
+                    if(isset($equipment['affinity']['affinity_id']))
+                    {
+                        $affinityId = $equipment['affinity']['affinity_id'];
+                        break;
+                    }
                 }
 
                 $affinityId = $affinityId ?? $entity['affinity']['affinity_id'];
 
                 $affinityMultiplier = $affinityMultipliers->filter(fn($affinity) => $affinity->target_affinity_id == $affinityId);
                 $affinityMultiplier = count($affinityMultiplier) != 0 ? $affinityMultiplier->first()->multiplier : 1;
-                $damage = round(($offensiveStat * $move['power'] * $affinityMultiplier) - ($entity['total_stats']['defense'] * $defenseMultiplier));
 
-                $damage = $entity['current_stats']['hp'] >= $damage ? $damage : $entity['current_stats']['hp'];
-                $damage = $damage > 1 ? $damage : 1;
+                // Do not calculate Affinity Multipliers or Effective Defense for healing moves.
+                if(($move['effect']['type'] ?? null) == 'healing')
+                {
+                    $damage = -($offensiveStat * $move['power']);
 
-                $current_hp = $encounter[$targetKey][$entity['instance_id']]['current_stats']['hp'];
+                    $current_hp = $encounter[$targetKey][$entity['instance_id']]['current_stats']['hp'];
 
-                $eventData = 
-                [
-                'target' => ['entity_type' => $targetKey, 'instance_id' => $entity['instance_id']], 
-                'source' => ['entity_type' => $entityType, 'instance_id' => $data['entity']['instance_id'] ?? null],
-                'payload' => ['damage' => $damage, 'move_affinity' => $move['affinity']['affinity_name'], 'move_type' => $moveType, 'phase' => $data['entity']['phase'] ?? null]
-                ];
-                
-                [$output, $encounter] = $this->EventService->useEventContext($encounter, 'taking_damage', $eventData);
+                    $eventData = 
+                    [
+                        'synergy' => $data['synergy'],
+                        'target' => ['entity_type' => $targetKey, 'instance_id' => $entity['instance_id']], 
+                        'source' => ['entity_type' => $entityType, 'instance_id' => $data['entity']['instance_id'] ?? null],
+                        'payload' => ['damage' => $damage, 'move_affinity' => $move['affinity']['affinity_name'], 'move_type' => $moveType, 'phase' => $data['entity']['phase'] ?? null]
+                    ];
 
+                }
+                else
+                {
+                    $damage = round(($offensiveStat * $move['power'] * $affinityMultiplier) - ($entity['total_stats']['defense'] * $defenseMultiplier));
 
-                $current_hp -= $damage;
-                $current_hp = $current_hp > $entity['total_stats']['hp'] ? $entity['total_stats']['hp'] : $current_hp;
+                    $damage = $entity['current_stats']['hp'] >= $damage ? $damage : $entity['current_stats']['hp'];
+                    $damage = $damage > 1 ? $damage : 1;
 
-                $current_hp = 0 > $current_hp ? 0 : $current_hp;
+                    $current_hp = $encounter[$targetKey][$entity['instance_id']]['current_stats']['hp'];
 
-                $encounter[$targetKey][$entity['instance_id']]['current_stats']['hp'] = $current_hp;
+                    $eventData = 
+                    [
+                        'synergy' => $data['synergy'],
+                        'target' => ['entity_type' => $targetKey, 'instance_id' => $entity['instance_id']], 
+                        'source' => ['entity_type' => $entityType, 'instance_id' => $data['entity']['instance_id'] ?? null],
+                        'payload' => ['damage' => $damage, 'move_affinity' => $move['affinity']['affinity_name'], 'move_type' => $moveType, 'phase' => $data['entity']['phase'] ?? null]
+                    ];
+
+                    [$output, $encounter] = $this->EventService->useEventContext($encounter, 'taking_damage', $eventData);
+
+                    if(!empty($output['values']))
+                    {$damage = $output['values']['damage'];}
+                }
+
+                $damageSource = ($data['entity'] ?? 'synergy') == 'synergy' ? 'synergy' : (isset($data['entity']['monster_name']) ? "monster {$data['entity']['instance_id']} {$data['entity']['monster_name']}" : "hero {$data['entity']['instance_id']} {$data['entity']['hero_name']}");
+                $damageTarget = (isset($entity['monster_name']) ? "monster {$entity['instance_id']} {$entity['monster_name']}" : "hero {$entity['instance_id']} {$entity['hero_name']}");
+
+                Log::info("{$damageSource} did {$damage} to {$damageTarget}");
+
+                $new_hp = $current_hp - $damage;
+                $new_hp = $new_hp > $entity['total_stats']['hp'] ? $entity['total_stats']['hp'] : $new_hp;
+
+                $new_hp = 0 > $new_hp ? 0 : $new_hp;
+
+                $entity['current_stats']['hp'] = $new_hp;
+                $encounter[$targetKey][$entity['instance_id']] = $entity;
+
+                Log::info("{$damageTarget} hp is form {$current_hp} to {$new_hp}");
+
+                [$output, $encounter] = $this->EventService->useEventContext($encounter, 'hp_changed', $eventData);
+
+                if($new_hp == 0)
+                {
+                    [$output, $encounter] = $this->EventService->dispatch('ally_defeated', $encounter);
+                }
             }
         }
-        
-
-        // Do not calculate Affinity Multipliers or Effective Defense for healing moves.
-
-        // 7. Apply additional move effects.
-        // Process any additional effects defined in move.effect.
-        // These can include status Stat modifications, Damage reduction.
-        // Store the applied effects in entity['effects'] in $encounter.
 
         return $encounter;
     }
@@ -674,23 +741,23 @@ class ResolveEncounterService
             {
                 case 'average':
                 {
-                $totalState = round(array_sum($usedStats) / count($usedStats));
-                break;
+                    $totalState = round(array_sum($usedStats) / count($usedStats));
+                    break;
                 }
-                case 'highest':
+                    case 'highest':
                 {
-                $totalState = max($usedStats);
-                break;
+                    $totalState = max($usedStats);
+                    break;
                 }
-                case 'lowest':
+                    case 'lowest':
                 {
-                $totalState = min($usedStats);
-                break;
+                    $totalState = min($usedStats);
+                    break;
                 }
-                case 'added':
+                    case 'added':
                 {
-                $totalState = array_sum($usedStats);
-                break;
+                    $totalState = array_sum($usedStats);
+                    break;
                 }
             }
         }

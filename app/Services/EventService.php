@@ -66,11 +66,12 @@ class EventService
       // ]
 
       $splitId = explode(':', $id);
-      $triggerSource = $eventContext['event_context']['trigger_source'];
+      $triggerSource = $eventContext['trigger_source'];
 
       $events = array_filter($this->listeners, function ($key, $value) use ($triggerSource, $splitId) 
       {
-         $id = explode(':', $key);
+         $index = array_keys($key)[0];
+         $id = explode(':', $index);
 
          $output = 
             $triggerSource['entity_type'] === $id[0] && 
@@ -97,24 +98,12 @@ class EventService
 
    function useEventContext(array $encounter, string $trigger, array $data)
    {
+      // a synergy cant triger a event
+      if($data['synergy'])
+      {return [[], $encounter];}
 
-      switch ($trigger)
-      {
-         case 'taking_damage':
-         {
-            $target = ['entity_type' => $data['target']['entity_type'], 'instance_id' => $data['target']['instance_id']];
-            $triggerSource = ['entity_type' => $data['source']['entity_type'], 'instance_id' => $data['source']['instance_id']];
-            break;
-         }
-         case 'dealing_damage':
-         {
-            $target = ['entity_type' => $data['target']['entity_type'], 'instance_id' => $data['target']['instance_id']];
-            $triggerSource = ['entity_type' => $data['source']['entity_type'], 'instance_id' => $data['source']['instance_id']];
-            break;
-         }
-         default:
-         {throw new Exception('Unknown trigger source: ' . $trigger);}
-      }
+      $target = ['entity_type' => $data['target']['entity_type'], 'instance_id' => $data['target']['instance_id']];
+      $triggerSource = ['entity_type' => $data['source']['entity_type'], 'instance_id' => $data['source']['instance_id']];
 
       $payload = $data['payload'] ?? [];
 
@@ -125,7 +114,9 @@ class EventService
          'payload' => $payload
       ];
 
-      [$allOutput, $encounter] = $this->dispatch($trigger, $encounter, $eventContext);
+      $idPart = "{$data['source']['entity_type'][0]}:{$data['source']['instance_id']}:";
+
+      [$allOutput, $encounter] = $this->dispatchOne($trigger, $idPart, $encounter, $eventContext);
 
       if($allOutput == null)
       {$output = [];}

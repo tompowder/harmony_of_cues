@@ -5,6 +5,7 @@ namespace App\Services\encounter;
 use App\Services\MenuService;
 use App\Services\MapService;
 use App\Services\EventService;
+use Illuminate\Support\Facades\Log;
 use Dom\Entity;
 use Exception;
 use Illuminate\Support\Facades\DB;
@@ -40,6 +41,7 @@ class AbilityService
 
     public function processAbilities(array $encounter)
     {
+        Log::info("loading all abilities");
 
         foreach (['heroes', 'monsters'] as $entityType) 
         {
@@ -49,12 +51,15 @@ class AbilityService
 
                 foreach ($completeAbilities as $key => &$ability)
                 {
-                    $effectSource = ['type' => 'ability', 'id' => $ability['ability_id']];
+                    $effectSource = ['type' => 'ability', 'name' => $ability['ability_name'], 'id' => $ability['ability_id']];
                     $idStart = "({$entityType[0]}:{$entity['instance_id']}:A:{$key})";
 
-                    $eventId = $this->setUpEffectEvents($ability['ability_effect'], $entity['instance_id'], $entityType, $effectSource, $idStart);
+                    $eventId = $this->setUpEffectEvent($ability['ability_effect'], $entity['instance_id'], $entityType, $effectSource, $idStart);
                     
                     $ability['event_id'] = $eventId;
+
+                    $entityName = (isset($entity['monster_name']) ? "monster {$entity['instance_id']} {$entity['monster_name']}" : "hero {$entity['instance_id']} {$entity['hero_name']}");
+                    Log::info("{$entityName} ability {$ability['ability_id']} {$ability['ability_name']} with id {$eventId} has bin loaded");
                 }
 
                 $encounter[$entityType][$entity['instance_id']]['abilities'] = $completeAbilities;
@@ -81,10 +86,10 @@ class AbilityService
 
             foreach ($reactions as $key => $reaction)
             {
-                $effectSource = ['type' => 'reaction', 'id' => $key];
+                $effectSource = ['type' => 'reaction', 'name' => $reactions['name'], 'id' => $key];
                 $idStart = "(m:{$monster['instance_id']}:R:{$key})";
 
-                $eventId = $this->setUpEffectEvents($reaction['effect'], $monster['instance_id'], 'monsters', $effectSource, $idStart);
+                $eventId = $this->setUpEffectEvent($reaction['effect'], $monster['instance_id'], 'monsters', $effectSource, $idStart);
                 
                 $reaction['event_id'] = $eventId;
 
@@ -96,7 +101,7 @@ class AbilityService
         return $encounter;
     }
 
-    private function setUpEffectEvents(string $effect, string $instanceId, string $entityType, array $effectSource, string $idStart)
+    private function setUpEffectEvent(string $effect, string $instanceId, string $entityType, array $effectSource, string $idStart)
     {
         $effectData = json_decode($effect, true);
         
@@ -123,7 +128,7 @@ class AbilityService
 
     // 'target_entity' => ['entity_type', 'instance_id'], 
     // 'entity_source' => ['entity_type', 'instance_id' ?? null],
-    // 'effect_source' => ['type', 'id']
+    // 'effect_source' => ['type', 'name', 'id']
     // 'payload' => ['damage', 'move_affinity', 'move_type', 'phase' ?? null]
     // $data = ['target', 'entity_source', 'effect_source', 'payload', 'used_trigger']
     private function effectReader(array $encounter, array $data, array $effectData)
@@ -147,6 +152,10 @@ class AbilityService
 
         $totalData = array_merge($data, $extraData);
 
+        $entityName = (isset($entity['monster_name']) ? "monster {$entity['instance_id']} {$entity['monster_name']}" : "hero {$entity['instance_id']} {$entity['hero_name']}");
+        $message = "{$entityName} {$effectData['effect_source']['type']} {$effectData['effect_source']['id']} {$effectData['effect_source']['name']} with id";
+        Log::info("{$message} {$data['event_id']} has bin trigered {$triggers['trigger']}");
+
         $conditionData = 
         [
             'entity' => $totalData['entity'], 
@@ -160,12 +169,24 @@ class AbilityService
 
         if(!$output)
         {
+
             if($activation == 'persistent')
             {
                 $statusEffects = array_filter($entity['status_effects'], fn($effect) => $effect['effect_source'] != $totalData['effect_source']);
                 $encounter[$totalData['entity_type']][$totalData['instance_id']]['status_effects'] = $statusEffects;
             }
 
+            $removeBuff = array_filter($entity['status_effects'], fn($statusEffect) => $statusEffect['effect_source']['id'] == $totalData['effect_source']['id']);
+
+            if(count($removeBuff) != 0);
+            {unset($encounter[$effectData['entity_type']][$effectData['instance_id']]['status_effects'][key(array_first($removeBuff))]);}
+
+            $entity = $encounter[$effectData['entity_type']][$effectData['instance_id']];
+
+            $this->EncounterService->readStatusEffect($entity, [], 'stat_change');
+            $this->EncounterService->readStatusEffect($entity, [], 'affinity_change');
+
+            $encounter[$effectData['entity_type']][$effectData['instance_id']] = $entity;
             return [[], $encounter];
         }
 
@@ -176,6 +197,7 @@ class AbilityService
             'total_entity' => ['entity_type' => $totalData['entity_type'], 'instance_id' => $totalData['instance_id'], 'entity' => $totalData['entity']],
             'target_entity' => $targetEntity,
             'entity_source' => $entitySource,
+            'activation' => $activation,
             'duration' => $execution['duration'] ?? null,
             'payload' => $payload,
             'effect_source' => $effectData['effect_source']
@@ -185,7 +207,8 @@ class AbilityService
 
         if($activation == 'once' || ($activation == 'persistent' && isset($triggers['update_trigger'])))
         {
-            $this->EventService->unsubscribe($triggers['trigger'], ''); // get the id of the event
+            $this->EventService->unsubscribe($triggers['trigger'], $data['event_id']);
+            Log::info("{$message} {$data['event_id']} has bin removed from trigger {$triggers['trigger']}");
         }
 
         if(isset($triggers['update_trigger']))
@@ -193,19 +216,34 @@ class AbilityService
             if($totalData['used_trigger'] == $triggers['update_trigger'])
             {return [$output, $encounter];}
 
-            $entityData = $effectData['instance_id'];
-            $ability = $effectData['effect'];
+            preg_match('/\((.*?)\)/', $data['event_id'], $matches);
 
-            $function = function(array $encounter, array $data) use ($entityData, $ability)
+            $splitId = explode(':', $matches[1]);
+            $idStart = "({$splitId[0]}:{$splitId[1]}:{$splitId[2]}:{$splitId[3]})";
+
+            $effect = json_encode($effectData['effect']);
+            $instanceId = $effectData['instance_id'];
+            $entityType = $effectData['entity_type'];
+            $effectSource = $effectDatas['effect_source'];
+
+            $function = function(array $encounter, array $data) use ($instanceId, $entityType, $effect, $effectSource)
             {
-                $effectData = ['effect' => $ability, 'instance_id' => $entityData['instance_id'], 'entity_type' => $entityData['entity_type']];
+                $effectData = 
+                [
+                    'effect' => $effect, 
+                    'instance_id' => $instanceId, 
+                    'entity_type' => $entityType, 
+                    'effect_source' => $effectSource
+                ];
 
                 $encounterService = new AbilityService($data['menu_service'], $data['event_service']);
                 [$output, $encounter] = $encounterService->effectReader($encounter, $data, $effectData);
                 return [$output, $encounter];
             };
 
-            $eventIds[] = $this->EventService->listen($triggers['update_trigger'], $function);
+            $newId = $this->EventService->listen($triggers['update_trigger'], $function, $idStart);
+
+            Log::info("{$message} {$newId} has bin added with the update trigger {$triggers['update_trigger']}");
         }
 
         return [$output, $encounter];
@@ -220,9 +258,15 @@ class AbilityService
     // data = ['synergy', 'effect_target', 'total_entity', 'target_entity', 'entity_source', 'duration', 'payload', 'effect_source']
     public function proscessEffect(array $effects, array $encounter, array $data)
     {
-        $output = [];
+        $output = 
+        [
+            'effect_source' => $data['effect_source'],
+            'entity_source' => $data['total_entity'], 
+            'values' => []
+        ];
 
         $entity = $data['total_entity']['entity'];
+        Log::info("prosses effect");
 
         foreach ($effects as $effect)
         {
@@ -240,39 +284,43 @@ class AbilityService
                     $encounter = new ResolveEncounterService($this->MenuService, $this->EventService)->MoveExecuter($moveData, $processedMove, $encounter, $data['total_entity']['entity_type']);
                     break;
                 }
-                case 'stat_change':
+                case 'enable_synergy':
+                case 'stat_change': 
+                case 'affinity_change':
                 {
+                    $effectTarget = $this->EncounterService->effectTarget($effect['target'], ['target_entity' => $data['target_entity']], $entity, $data['total_entity']['entity_type'], $encounter);
+
                     $statData = 
                     [
-                        'target_entity' => $data['target_entity'],
-                        'entity_source' => $data['entity_source'],
-                        'total_entity' => $data['total_entity'], 
-                        'effect_target' => $data['effect_target'],
-                        'duration' => $data['duration'], 
-                        'effect_source' => $data['effect_source']
+                        'entity_source' => $data['total_entity'], 
+                        'effect_target' => $effectTarget,
+                        'effect_source' => $data['effect_source'],
+                        'activation' => $data['activation'],
+                        'duration' => $data['duration'],
+                        'payload' => 'payload'
                     ];
+
+                    //['entity_source', 'effect_target', 'effect_source', 'duration']
+
                     $encounter = $this->EncounterService->processStatusEffect($effect, $statData, $encounter);
                     break;
                 }
                 case 'flee':
                 {
+                    Log::debug('flee');
                     $encounter['phase'] = 'end_encounter';
-                    break;
-                }
-                case 'enable_synergy':
-                {
                     break;
                 }
                 case 'damage_modifier':
                 {
+                    $output['values']['damage'] = $this->EncounterService->changeValues($data['payload']['damage'], $effect['operator'], $effect['value']);
                     break;
                 }
                 case 'equipment_rule':
                 {
-                    break;
-                }
-                case 'affinity_change':
-                {
+                    $equipment = array_filter($entity['equipment'], fn($equipment) => $equipment['type'] == $effect['slot']);
+                    $output['values']['alowed'] = count($equipment) > $effect['maximum'];
+
                     break;
                 }
             }

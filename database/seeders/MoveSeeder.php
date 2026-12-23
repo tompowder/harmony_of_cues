@@ -339,18 +339,6 @@ class MoveSeeder extends Seeder
             'cost' => 2,
             'category' => 'balanced',
             'target' => 'enemy'
-         ],
-         [ // synergy move
-            'id' => 28,
-            'affinity_id' => 4, // none
-            'name' => 'Prismatic Beam',
-            'type' => 'magic',
-            'power' => 7,
-            'effect' => json_encode(['type' => 'affinity_change', 'affinity' => 'user_affinity', 'target' => 'moves',  'duration' => ['value' => 1, 'unit' => 'moves']]),
-            'description' => 'Deals powerful magic damage to one enemy. This move changes affinity depending on the users affinity.',
-            'cost' => 0,
-            'category' => 'offense',
-            'target' => 'enemy'
          ]
       ]);
    }

@@ -8,6 +8,7 @@ use App\Services\EventService;
 use Dom\Entity;
 use Exception;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class EncounterHeroService
 {
@@ -20,16 +21,20 @@ class EncounterHeroService
 
     public function processEncounterInput(array $encounter, array $coordinates, array $offset)
     {
+        Log::info('user input');
+
         // make so backspace has offset of -1, -1 and make it so moveslect menu goes to the actions menu
         // and the if on the actions menu try to ge back to the prefes hero
         if($offset['x'] == -1 && $offset['y'] == -1)
         {
+            Log::info('backspace');
             $encounter = $this->processHeroBack($encounter, $coordinates);
         }
 
         // 0 x, 0 y means a enter and slect wat the player is hovering over
         elseif($offset['x'] == 0 && $offset['y'] == 0) 
         {
+            Log::info('enter');
             $encounter = $this->processHeroEnter($encounter, $coordinates);
             
             $hero = array_first(array_filter($encounter['heroes'], fn($hero) => $hero['selected_hero'] == true));
@@ -49,6 +54,9 @@ class EncounterHeroService
 
         }
 
+        else
+        {Log::info('arow key');}
+
         return [$encounter, $coordinates];
     }
 
@@ -61,6 +69,8 @@ class EncounterHeroService
 
         if(in_array($targets['target_mode'], ['single', 'all'], true))
         {
+            Log::info('to move menu');
+
             $encounter['heroes'][$heroKey]['targets']['selectable']['enemies'] = [];
             $encounter['heroes'][$heroKey]['targets']['selectable']['allies'] = [];
             $encounter['heroes'][$heroKey]['targets']['target_mode'] = null;
@@ -71,6 +81,8 @@ class EncounterHeroService
         }
         elseif (in_array($hero['selected_action'], ['Attack', 'Magic'], true))
         {
+            Log::info('to action menu');
+
             $encounter['heroes'][$heroKey]['selected_action'] = null;
 
             $this->MenuService->dialogue = $this->MenuService->processDialogue(['type' => 'encounter' ,'id' => 'select_action']);
@@ -136,20 +148,24 @@ class EncounterHeroService
         // target menu
         if(in_array($targets['target_mode'], ['single', 'all'], true)) // if a move is slected
         {
+            Log::info('confirm target(s)');
+
             if($targets['target_mode'] === 'single') // if the move only targets one
             {
-            $selectedTarget = [$targets['selectable']['enemies'], $targets['selectable']['allies']];
-            $targetId = $selectedTarget[$coordinates['y']][$coordinates['x']]; // choose one entity
+                $selectedTarget = [$targets['selectable']['enemies'], $targets['selectable']['allies']];
+                $targetId = $selectedTarget[$coordinates['y']][$coordinates['x']]; // choose one entity
 
-            if($coordinates['y'] == 0) // monsters
-            {
-                $encounter['heroes'][$heroKey]['targets']['selected']['enemies'] = [$targetId];
-            }
-            if($coordinates['y'] == 1) // heroes
-            {
-                $encounter['heroes'][$heroKey]['targets']['selected']['allies'] = [$targetId];
-            }
-            
+                if($coordinates['y'] == 0) // monsters
+                {
+                    if($encounter['monsters'][$targetId]['current_stats']['hp'] != 0)
+                    {$encounter['heroes'][$heroKey]['targets']['selected']['enemies'] = [$targetId];}
+                }
+                if($coordinates['y'] == 1) // heroes
+                {
+                    if($encounter['heroes'][$targetId]['current_stats']['hp'] != 0)
+                    {$encounter['heroes'][$heroKey]['targets']['selected']['allies'] = [$targetId];}
+                }
+
             }
             else // if move is multi target confirm the entitie group
             {
@@ -207,11 +223,15 @@ class EncounterHeroService
                 $this->MenuService->dialogue = $this->MenuService->processDialogue(['type' => 'encounter' ,'id' => 'select_target'], ['move' => $move['move_name']]);
             }
 
+            Log::info("confirm move {$hoverValue} from {$hero['selected_action']}");
+
             return $encounter;
         } 
         // action menu
         elseif(in_array($hoverValue, ['Attack', 'Magic', 'Run', 'Skip'], true)) // if no action is slected selected
         {
+            Log::info('confirm action ' . $hoverValue);
+
             $encounter['heroes'][$heroKey]['selected_action'] = $hoverValue; // select the action that is hovered
             $encounter['heroes'][$heroKey]['selected_move'] = null;
             $coordinates = ['x' => 0, 'y' => 0];

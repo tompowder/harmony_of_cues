@@ -29,11 +29,6 @@ class SynergySeeder extends Seeder
             'id' => 3,
             'move_id' => 22, // Burning Catastrophe
             'rules' => '{"calculation": {"stat": "magic", "method": "average"}}'
-         ],
-         [
-            'id' => 4,
-            'move_id' => 28, // Prismatic Beam
-            'rules' => '{"calculation": {"stat": "magic", "method": "highest"}, "actions": [{"type": "stat_target", "stat_measure": "lowest", "stat": "current_hp", "target": "enemy"}]}'
          ]
       ]);
 
@@ -67,18 +62,6 @@ class SynergySeeder extends Seeder
             'id' => 5,
             'move_id' => 4, // Flame Point
             'synergy_id' => 3, // Burning Catastrophe
-            'participant' => 'ally'
-         ],
-         [
-            'id' => 6,
-            'move_id' => 3, // Arcane-Bolt
-            'synergy_id' => 4, // Prismatic Beam
-            'participant' => 'self'
-         ],
-         [
-            'id' => 7,
-            'move_id' => 3, // Arcane-Bolt
-            'synergy_id' => 4, // Prismatic Beam
             'participant' => 'ally'
          ]
          

@@ -9,6 +9,7 @@ use App\Services\encounter\EncounterService;
 use Dom\Entity;
 use Exception;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class EncounterMonsterService
 {
@@ -26,10 +27,14 @@ class EncounterMonsterService
         // The boss's current phase determines which moves it can use,
         // and its move_selection type
 
+        Log::info("reading monster {$monster['instance_id']} ai {$monster['monster_name']}");
+
         $AI = $monster['ai'];
 
         if($monster['boss'])
         {
+            Log::info('start read boss ai');
+
             $phases = $AI['phases'];
 
             foreach ($phases as $phase)
@@ -48,6 +53,8 @@ class EncounterMonsterService
 
             if(!isset($selectPhase))
             {throw new Exception('phase not found');}
+
+            Log::info("slected phase {$selectPhase['name']}");
 
             $monster['phase'] = $selectPhase['name'];
             $moves = array_filter($monster['moves'], fn($move) => in_array($move['move_id'], $selectPhase['moves']));
@@ -73,8 +80,12 @@ class EncounterMonsterService
             $monster['selected_action'] = 'skip';
             $monster['selected_move'] = null;
 
+            Log::info("no selectable move found");
+
             return $monster;
         }
+
+        Log::info("selectable move found");
 
         // first check if ai strategy conditions 
         // a ai strategy can be a wat to target or a move it use
@@ -84,6 +95,8 @@ class EncounterMonsterService
 
         if(isset($AI['strategies']))
         {
+            Log::info("start read strategies");
+
             $strategies = $AI['strategies'];
 
             foreach ($strategies as $strategy)
@@ -110,11 +123,13 @@ class EncounterMonsterService
 
                     if(!isset($targetAction))
                     {
+                        Log::info("target strategy slected");
                         $targetAction = collect($actions)->where('strategy_type', '=', 'target')->first();
                     }
                     
                     if(!isset($movesAction))
                     {
+                        Log::info("move strategy slected");
                         $movesAction = collect($actions)->where('strategy_type', '=', 'move')->first();
                     }
                 }
@@ -125,6 +140,10 @@ class EncounterMonsterService
                     {
                         $data = ['entity_type' => 'monsters', 'synergy' => null, 'entity' => $monster];
                         $monster = $this->EService->actionsReader($action, $data, $encounter);
+                    }
+                    else
+                    {
+                        Log::info("no strategy slected");
                     }
                 }
             }
@@ -146,8 +165,11 @@ class EncounterMonsterService
         $selectedMove = array_first(array_filter($moves, fn($move) => $move['move_id'] == $monster['selected_move'])); 
         $monster['selected_action'] = $selectedMove['type'];
 
+        Log::info("monster slected move {$selectedMove['move_name']} of {$selectedMove['type']}");
+
         $moveTarget = $this->EService->processTargeting($monster, $encounter, 'monsters');
         
+        Log::info("slect target(s)");
         if($moveTarget['target_mode'] == 'all')
         {
             $monster['targets']['selected']['enemies'] = $moveTarget['selectable']['enemies'];

@@ -8,6 +8,7 @@ use App\Services\EventService;
 use Dom\Entity;
 use Exception;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class EncounterService
 {
@@ -359,55 +360,168 @@ class EncounterService
         return $output;
     }
 
-    // 'target_entity' => ['entity_type', 'instance_id'], 
-    // 'entity_source' => ['entity_type', 'instance_id' ?? null],
-    // 'total_entity' => ['entity_type', 'instance_id', 'entity']
+
+    public function effectTarget(string $target, array $data, array $entity, string $entityType, array $encounter)
+    {
+        $targetEntities = ['allies' => [], 'enemies' => []];
+
+        $targetEnemies =  $entityType != 'monsters' ? $encounter['monsters'] : $encounter['heroes'];
+        $targetAllies =  $entityType == 'monsters' ? $encounter['monsters'] : $encounter['heroes'];
+
+        switch ($target)
+        {
+            case 'random_enemy':
+            {
+                $roll = random_int(1, count($targetEnemies)) - 1;
+
+                $targetEntities['enemies'][] = $targetEnemies[$roll]['instance_id'];
+            }
+            case 'random_ally':
+            {
+                $roll = random_int(1, count($targetAllies)) - 1;
+
+                $targetEntities['allies'][] = $targetAllies[$roll]['instance_id'];
+            }
+            case 'attacker':
+            {
+                $targetEntities['enemies'][] = $data['target_entity']['instance_id'];
+            }
+            default:
+            {
+                $output = $this->processTargeting($entity, $encounter, $entityType, $target);
+
+                $targetEntities = $output['selectable'];
+            }
+
+        }
+
+        return $targetEntities;
+    }
+
+    // 'entity_source' => ['entity_type', 'instance_id' ?? null], ('total_entity') 
+    // 'effect_target' => ['allies', 'enemies'], ('effect_target' will have 'target_entity')
     // 'effect_source' => ['type', 'id']
 
-    // $data = ['target_entity', 'entity_source', 'total_entity', 'effect_target', 'duration', 'effect_source']
+    // $data = ['entity_source', 'effect_target', 'effect_source', 'duration']
     public function processStatusEffect(array $effect, array $data, array $encounter)
     {
 
-        if ($data['effect_source']['type'] == 'move')
+        foreach (['heroes', 'monsters'] as $entityType)
         {
+            $entity = $data['entity_source']['entity'];
 
+            $targetEntities = $data['entity_source']['entity_type'] == $entityType ? $data['effect_target']['allies'] : $data['effect_target']['enemies'];
+
+            foreach ($targetEntities as $entityId)
+            {
+                $encounter[$entityType][$entityId]['status_effects'][] =
+                [
+                    'type' => $effect['type'],
+                    'effect' => $effect,
+                    'effect_source' => $data['effect_source'],
+                    'activation' => $data['activation'],
+                    'duration' => $data['duration'] ?? 'permanent'
+                ];
+
+                $entityName = (isset($entity['monster_name']) ? "monster {$entity['instance_id']} {$entity['monster_name']}" : "hero {$entity['instance_id']} {$entity['hero_name']}");
+                Log::info("applied effect {$effect['type']} to {$entityName}");
+            }
         }
-        else if ($data['effect_source']['type'] == 'ability')
-        {
-
-        }
-
-        $targetEntity = $data['target_entity'] ?? ['entity_type' => $data['total_entity']['entity_type'], 'instance_id' => $data['total_entity']['instance_id']];
         
-        $encounter[$targetEntity['entity_type']][$targetEntity['instance_id']]['status_effects'][] =
-        [
-            'type' => $effect['type'],
-            'effect' => $effect,
-            'duration' => $data['duration'] ?? null,
-            'effect_source' => $data['effect_source']
-        ];
-
         return $encounter;
     }
 
-    public function readStatusEffect(array $effect, array $data)
+    public function readStatusEffect(array &$entity, array $data, string $effectType) : bool
     {
-        $statName = $effect['stat'];
+        $statusEffects = array_filter($entity['status_effects'], fn($statusEffect) => $statusEffect['type'] == $effectType);
 
-        $entityStat = $data['entity']['total_stats'][$statName];
+        if(count($statusEffects) == 0)
+        {return false;}
 
-        $buffStat = new EncounterService()->changeValues($entityStat, $effect['operator'], $effect['value']);
+        $entityName = (isset($entity['monster_name']) ? "monster {$entity['instance_id']} {$entity['monster_name']}" : "hero {$entity['instance_id']} {$entity['hero_name']}");
+        Log::info("use effect on {$entityName}");
 
-        if(in_array($statName, ['hp', 'mp']))
+        foreach ($statusEffects as $statusEffect)
         {
-            $changedAmount = $buffStat - $entityStat;
-            $currentStat = $data['entity']['current_stats'][$statName] + $changedAmount;
+            switch ($statusEffect['type'])
+            {
+                case 'stat_change':
+                {
+                    $effect = $statusEffect['effect'];
+                    $statName = $effect['stat'];
+
+                    $entityStat = $entity['total_stats'][$statName];
+                    $buffStat = (int) round($this->changeValues($entityStat, $effect['operator'], $effect['value']));
+
+                    $entity['buffed_stats'][$statName] = $buffStat - $entity['total_stats'][$statName];
+                    $entity['total_stats'][$statName] = $buffStat;
+
+                    if(in_array($statName, ['hp', 'mp']))
+                    {
+                        $changedAmount = $buffStat - $entityStat;
+                        $entity['current_stats'][$statName] += $changedAmount;
+                    }
+
+                    return true;
+                }
+                case 'affinity_change':
+                {
+                    $effect = $statusEffect['effect'];
+                    $outputAffinity = ['affinity_id' => 4, 'affinity_name' => 'none'];
+
+                    if($effect['affinity'] == 'user_affinity')
+                    {$outputAffinity = $entity['affinity'];}
+                    else
+                    {$outputAffinity = $effect['affinity'];}
+
+                    $entity['affinity'] = $outputAffinity;
+
+                    return true;
+                }
+                case 'enable_synergy':
+                {
+                    $statusEffects = array_filter($statusEffects, fn($statusEffects) => $statusEffects['effect']['value'] == $data['synergy_id']);
+
+                    return !empty($statusEffects);
+                }
+            }
         }
 
-        $output = ['total_stats' => [], 'current_stats' => []];
+        return false;
+    }
 
-        return $output;
-   }
+    public function updateTurnDuration(array $encounter)
+    {
+        
+        foreach (['heroes', 'monsters'] as $entityType) 
+        {
+            foreach ($encounter[$entityType] as $entity) 
+            {
+                $statusEffects = $entity['status_effects'];
+
+                foreach ($statusEffects as $index => $statusEffect)
+                {
+                    $duration = $statusEffect['duration'];
+
+                    if($duration == 'permanent' || $duration == 'battle')
+                    {continue;}
+
+                    //['value' => 2, 'unit' => 'turns']
+                    if($duration['unit'] != 'turns')
+                    {continue;}
+                    
+                    $duration -= 1;
+
+                    if($duration == 0)
+                    {unset($encounter[$entityType][$entity['instance_id']]['status_effects'][$index]);}
+
+                }
+            }
+
+        }
+
+        return $encounter;
+    }
 
     public function compareValues(int|float $value1, string $operator, int|float $value2)
     {
@@ -429,7 +543,7 @@ class EncounterService
         {
             '*' => $value1 * $value2,
             '/' => $value1 / $value2,
-            '+'  => $value1 + $value2,
+            '+' => $value1 + $value2,
             '-' => $value1 - $value2,
             default => throw new Exception('Invalid comparison operator: ' . $operator),
         };

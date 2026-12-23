@@ -8,6 +8,7 @@ use App\Services\EventService;
 use Dom\Entity;
 use Exception;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class LoadEncounterService
 {
@@ -31,6 +32,8 @@ class LoadEncounterService
     public function loadEncounter()
     {
         $player = session()->get('player');
+
+        Log::info('start encounter');
 
         $encounters = DB::table('encounters')->where('map_id', '=', $player['map_id'])->get();
         $roll = random_int(1, 100);
@@ -59,7 +62,7 @@ class LoadEncounterService
         leftJoin('level_schemas', 'entities.level_schema_id', '=', 'level_schemas.id')->
         leftJoin('affinities', 'entities.affinity_id', '=', 'affinities.id')->
         leftJoin('abilities', 'entities.ability_id', '=', 'abilities.id')->
-        where('encounter_monsters.encounter_id', '=', $encounter->id)->get(); // $encounter->id
+        where('encounter_monsters.encounter_id', '=', 4)->get(); // $encounter->id
 
         $monsterCopy = $monsters;
 
@@ -74,9 +77,13 @@ class LoadEncounterService
             }
         }
 
+        Log::info('monster(s)');
+
         foreach($monsters as $monster)
         {
             $completeMonster = ['monsterData' => $monster, 'monsterEquipment' => null, 'monsterMoves' => null];
+
+            Log::info($monster->monster_name);
 
             $monsterEquipment = DB::table('equipment_monsters')->select(DB::raw("equipment.id as equipment_id, equipment_monsters.drop_chance, equipment.name as equipment_name, equipment.type, equipment.move_id,
             affinities.id as affinity_id, affinities.name as affinity_name, abilities.id as ability_id, abilities.name as ability_name, abilities.effect, abilities.activation_scope,
@@ -127,10 +134,12 @@ class LoadEncounterService
 
         $encounter = $this->HeroService->selectNextHero($encounter, -1);
         $encounter = $this->AbilityService->processAbilities($encounter);
+        $encounter = $this->AbilityService->processReactions($encounter);
 
-        $this->EventService->dispatch('encounter_start', $encounter);
+        [$output, $encounter] = $this->EventService->dispatch('encounter_start', $encounter);
 
-        session([
+        session(
+        [
             'encounter' => $encounter,
             'dialogue' => $dialogue
         ]);
@@ -141,6 +150,8 @@ class LoadEncounterService
     public function loadHeroes(object $player)
     {
         $totalheroData = array();
+
+        Log::info('hero(es)');
 
         $heroes = DB::table('saved_heroes')->select(DB::raw("level_schemas.id as level_id, level_schemas.max_hp, level_schemas.max_mp, level_schemas.max_attack, level_schemas.max_magic, level_schemas.max_defense,
         hero_stat_points.stat_points_hp, hero_stat_points.stat_points_mp, hero_stat_points.stat_points_attack, hero_stat_points.stat_points_magic, hero_stat_points.stat_points_defense,
@@ -155,6 +166,8 @@ class LoadEncounterService
 
         foreach($heroes as $hero)
         {
+            Log::info($hero->hero_name);
+
             $totalhero = ['heroData' => $hero, 'heroEquipment' => null, 'heroMoves' => null];
 
             $heroEquipment = DB::table('equipment_saved_hero')->select(DB::raw("equipment.id as equipment_id, equipment.name as equipment_name, equipment.type, equipment.move_id,
@@ -181,7 +194,7 @@ class LoadEncounterService
             $totalheroData[] = $totalhero;
         }
 
-        return $totalheroData;
+        return $this->processHero($totalheroData);
     }
 
     public function processHero(array $rawDataHero)
@@ -206,6 +219,7 @@ class LoadEncounterService
                 'base_stats' => [],
                 'points_stats' => [],
                 'equipment_stats' => [],
+                'buffed_stats' => [],
                 'total_stats' => [],
                 'current_stats' => [],
                 'affinity' => ['affinity_id' => $Hdata->affinity_id, 'affinity_name' => $Hdata->affinity_name],
@@ -230,6 +244,7 @@ class LoadEncounterService
             $hero['base_stats'] = $stats['base_stats'];
             $hero['equipment_stats'] = $stats['equipment_stats'];
             $hero['points_stats'] = $stats['points_stats'];
+            $hero['buffed_stats'] = $stats['buffed_stats'];
             $hero['total_stats'] = $stats['total_stats'];
             $hero['current_stats'] = $stats['current_stats'];
 
@@ -262,6 +277,7 @@ class LoadEncounterService
                 'level' => $Mondata->random_level,
                 'base_stats' => [],
                 'equipment_stats' => [],
+                'buffed_stats' => [],
                 'total_stats' => [],
                 'current_stats' => [],
                 'affinity' => ['affinity_id' => $Mondata->affinity_id, 'affinity_name' => $Mondata->affinity_name],
@@ -288,6 +304,7 @@ class LoadEncounterService
 
             $monster['base_stats'] = $stats['base_stats'];
             $monster['equipment_stats'] = $stats['equipment_stats'];
+            $monster['buffed_stats'] = $stats['buffed_stats'];
             $monster['total_stats'] = $stats['total_stats'];
             $monster['current_stats'] = $stats['current_stats'];
 
@@ -417,6 +434,14 @@ class LoadEncounterService
                 'magic' => 0,
                 'defense' => 0
             ],
+            'buffed_stats' => 
+            [
+                'hp' => 0,
+                'mp' => 0,
+                'attack' => 0,
+                'magic' => 0,
+                'defense' => 0
+            ],
             'total_stats' =>
             [
                 'hp' => 0,
@@ -455,19 +480,28 @@ class LoadEncounterService
 
     public function handleInput(array $offset) // offset has x and y and these can be 0, 1, -1
     {
+        Log::info('');
+
         [$encounter, $coordinates] = $this->getEncounterState($offset);
 
         $phase = $encounter['phase'];
 
         if($phase == 'hero_turn')
         {
+            Log::info('start phase hero_turn');
+
             [$encounter, $coordinates] = $this->HeroService->processEncounterInput($encounter, $coordinates, $offset);
 
             $phase = $encounter['phase'];
         }
+
+        $encounter = $this->AbilityService->processAbilities($encounter);
+        $encounter = $this->AbilityService->processReactions($encounter);
         
         if($phase == 'monster_turn')
         {
+            Log::info('start phase monster_turn');
+
             foreach($encounter['monsters'] as &$monster)
             {
                 $monster = new EncounterMonsterService()->AiReader($monster, $encounter);
@@ -478,6 +512,8 @@ class LoadEncounterService
 
         if($phase == 'resolve_turn')
         {
+            Log::info('resolve_turn');
+
             $encounter = $this->ResolveService->resolveEncounter($encounter);
 
             $phase = $encounter['phase'];
@@ -486,6 +522,7 @@ class LoadEncounterService
 
         if($phase == 'end_encounter')
         {
+            Log::info('end_encounter');
             return new EndEncounterService()->endEncounter($encounter);
         }
 

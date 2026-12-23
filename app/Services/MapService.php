@@ -86,7 +86,7 @@ class MapService
    private function activateEncounterPoint() 
    {
       session(["gameState" => "encounter"]);
-      $encounterService = new EncounterService();// new LoadEncounterService();
+      $encounterService = new LoadEncounterService(); //new EncounterService();
       return $encounterService->loadEncounter();
    }
 
