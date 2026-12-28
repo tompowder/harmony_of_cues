@@ -164,7 +164,7 @@ class ResolveEncounterService
 
                     $data['synergy_id'] = $synergyId;
 
-                    $output = $this->EncounterService->readStatusEffect($selfSynergyEntity, $data, 'enable_synergy');
+                    $output = $this->EncounterService->readStatusEffect($selfSynergyEntity, 'enable_synergy', $data);
                     if(!$output)
                     {continue;}
                 }
@@ -415,7 +415,7 @@ class ResolveEncounterService
             else
             {continue;}
 
-            $moveUserName = $completeEntity['monster_name'] ?? $completeEntity['hero_name'];
+            $moveUserName = $completeEntity['entity_name'];
             Log::info("{$moveUserName} uses move {$move['move_name']}");
             $encounter = $this->MoveExecuter(['synergy' => false, 'entity' => $completeEntity], $move, $encounter, $entityType);
         }
@@ -474,23 +474,25 @@ class ResolveEncounterService
 
         $encounter = $this->EncounterService->updateTurnDuration($encounter);
 
+        [$output, $encounter] = $this->EventService->dispatch('turn_end', $encounter);
+
         return $encounter;
     }
 
     // data = ['synergy', 'rules', 'targets, 'synergy_data', 'entities', 'entity', 'target_mode']
-    public function MoveExecuter(array $data, array $move, array $encounter, string $entityType)
+    public function MoveExecuter(array $data, array $move, array $encounter, string $userEntityType)
     {
         // 1. Determine enemies, allies and move type
         // check wat a enemies or allies is
 
-        if($entityType == 'heroes')
+        if($userEntityType == 'heroes')
         {
             $allies = $encounter['heroes'];
             $enemies = $encounter['monsters'];
             $allyType = 'heroes';
             $enemyType = 'monsters';
         }
-        elseif($entityType == 'monsters')
+        elseif($userEntityType == 'monsters')
         {
             $allies = $encounter['monsters'];
             $enemies = $encounter['heroes'];
@@ -525,7 +527,9 @@ class ResolveEncounterService
         }
         else
         {
-            $entities = [$data['entity']];
+            $entities = ['heroes' => [], 'monsters' => []];
+
+            $entities[$userEntityType][] = $data['entity'];            
 
             if(!isset($data['targets']))
             {
@@ -535,9 +539,16 @@ class ResolveEncounterService
 
         }
 
-        foreach($entities as &$entity);
+        // update the status of the move/synergy user
+        foreach (['heroes', 'monsters'] as $entityType) 
         {
-            $this->EncounterService->readStatusEffect($entity, [], 'stat_change');
+            foreach ($entities[$entityType] as $entity) 
+            {
+                $this->EncounterService->readStatusEffect($entity, 'stat_change');
+                $this->EncounterService->readStatusEffect($entity, 'affinity_change');
+
+                $encounter[$entityType][$entity['instance_id']] = $entity;
+            }
         }
         
 
@@ -552,22 +563,22 @@ class ResolveEncounterService
         // - Healing effect.
         // - Additional effects that should be applied alongside damage.
 
-        if(!empty($move['effect']))
+        if(!empty($move['move_effect']))
         {
-            $moveEffect = json_decode($move['effect'], true);
+            $moveEffect = json_decode($move['move_effect'], true);
 
-            // 'target_entity' => ['entity_type', 'instance_id'], 
             // 'entity_source' => ['entity_type', 'instance_id' ?? null],
-            // 'total_entity' => ['entity_type', 'instance_id', 'entity']
+            // 'effect_target' => ['allies', 'enemies'], 
             // 'effect_source' => ['type', 'id']
 
-            // $effectData = ['target_entity', 'entity_source', 'total_entity', 'effect_target', 'duration', 'effect_source']
+            // $effectData = [ 'entity_source', 'effect_target', 'effect_source', 'duration']
 
             $effectData = 
             [
-                'entity_source' => ['entity_type' => $entityType, 'instance_id' => $data['entity']['instance_id'] ?? null],
-                'effect_target' => ['allies' => $targetedAllies, 'enemies' => $targetedEnemies], 
+                'entity_source' => ['entity_type' => $userEntityType, 'instance_id' => $data['entity']['instance_id'] ?? null],
+                'effect_target' => $targets, 
                 'effect_source' => ['type' => 'move', 'id' => $move['move_id']],
+                'activation' => 'none',
                 'duration' => $moveEffect['duration'] ?? null,
             ];
 
@@ -602,6 +613,9 @@ class ResolveEncounterService
         // - Magic: Target Defense × 0.5.
         // - Piercing: 0 Defense.
 
+        if($move['power'] <= 0)
+        {return $encounter;}
+
         if($moveType == 'attack')
         {
             $defenseMultiplier = 1;
@@ -617,9 +631,6 @@ class ResolveEncounterService
         else
         {throw new Exception('move type not found: ' . $moveType);}
 
-        if($move['power'] <= 0)
-        {return $encounter;}
-
         $affinityMultipliers = DB::table('affinity_relationships')->select(DB::raw("affinity_id, target_affinity_id, multiplier"))->
         where('affinity_id', '=', $move['affinity']['affinity_id'])->get();
 
@@ -628,8 +639,9 @@ class ResolveEncounterService
 
             foreach ($targetType as $entity)
             {
-                $this->EncounterService->readStatusEffect($entity, [], 'stat_change');
-                $this->EncounterService->readStatusEffect($entity, [], 'affinity_change');
+                // update the status of the target
+                $this->EncounterService->readStatusEffect($entity, 'stat_change');
+                $this->EncounterService->readStatusEffect($entity, 'affinity_change');
 
                 $affinityId = null;
 
@@ -658,7 +670,7 @@ class ResolveEncounterService
                     [
                         'synergy' => $data['synergy'],
                         'target' => ['entity_type' => $targetKey, 'instance_id' => $entity['instance_id']], 
-                        'source' => ['entity_type' => $entityType, 'instance_id' => $data['entity']['instance_id'] ?? null],
+                        'source' => ['entity_type' => $userEntityType, 'instance_id' => $data['entity']['instance_id'] ?? null],
                         'payload' => ['damage' => $damage, 'move_affinity' => $move['affinity']['affinity_name'], 'move_type' => $moveType, 'phase' => $data['entity']['phase'] ?? null]
                     ];
 
@@ -676,7 +688,7 @@ class ResolveEncounterService
                     [
                         'synergy' => $data['synergy'],
                         'target' => ['entity_type' => $targetKey, 'instance_id' => $entity['instance_id']], 
-                        'source' => ['entity_type' => $entityType, 'instance_id' => $data['entity']['instance_id'] ?? null],
+                        'source' => ['entity_type' => $userEntityType, 'instance_id' => $data['entity']['instance_id'] ?? null],
                         'payload' => ['damage' => $damage, 'move_affinity' => $move['affinity']['affinity_name'], 'move_type' => $moveType, 'phase' => $data['entity']['phase'] ?? null]
                     ];
 
@@ -686,8 +698,9 @@ class ResolveEncounterService
                     {$damage = $output['values']['damage'];}
                 }
 
-                $damageSource = ($data['entity'] ?? 'synergy') == 'synergy' ? 'synergy' : (isset($data['entity']['monster_name']) ? "monster {$data['entity']['instance_id']} {$data['entity']['monster_name']}" : "hero {$data['entity']['instance_id']} {$data['entity']['hero_name']}");
-                $damageTarget = (isset($entity['monster_name']) ? "monster {$entity['instance_id']} {$entity['monster_name']}" : "hero {$entity['instance_id']} {$entity['hero_name']}");
+                
+                $damageSource = ($data['entity'] ?? 'synergy') == 'synergy' ?: "{$data['entity']['entity_type']} {$data['entity']['instance_id']} {$data['entity']['entity_name']}";
+                $damageTarget = "{$entity['entity_type']} {$entity['instance_id']} {$entity['entity_name']}";
 
                 Log::info("{$damageSource} did {$damage} to {$damageTarget}");
 

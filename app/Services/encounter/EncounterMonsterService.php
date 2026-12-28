@@ -27,7 +27,7 @@ class EncounterMonsterService
         // The boss's current phase determines which moves it can use,
         // and its move_selection type
 
-        Log::info("reading monster {$monster['instance_id']} ai {$monster['monster_name']}");
+        Log::info("reading monster {$monster['instance_id']} ai {$monster['entity_name']}");
 
         $AI = $monster['ai'];
 

@@ -408,9 +408,9 @@ class EncounterService
 
         foreach (['heroes', 'monsters'] as $entityType)
         {
-            $entity = $data['entity_source']['entity'];
-
             $targetEntities = $data['entity_source']['entity_type'] == $entityType ? $data['effect_target']['allies'] : $data['effect_target']['enemies'];
+            $effectSource = ($data['entity_source']['instance_id'] ?? 'synergy') == 'synergy' ? 'synergy' : $encounter[$data['entity_source']['entity_type']][$data['entity_source']['instance_id']];
+            $effectSourceName = ($effectSource == 'synergy') ?: "{$effectSource['entity_type']} {$effectSource['instance_id']} {$effectSource['entity_name']}";
 
             foreach ($targetEntities as $entityId)
             {
@@ -423,22 +423,23 @@ class EncounterService
                     'duration' => $data['duration'] ?? 'permanent'
                 ];
 
-                $entityName = (isset($entity['monster_name']) ? "monster {$entity['instance_id']} {$entity['monster_name']}" : "hero {$entity['instance_id']} {$entity['hero_name']}");
-                Log::info("applied effect {$effect['type']} to {$entityName}");
+                $targetEntity = $encounter[$entityType][$entityId];
+                $entityName = "{$targetEntity['entity_type']} {$targetEntity['instance_id']} {$targetEntity['entity_name']}";
+                Log::info("{$effectSourceName} applied effect {$effect['type']} to {$entityName}");
             }
         }
         
         return $encounter;
     }
 
-    public function readStatusEffect(array &$entity, array $data, string $effectType) : bool
+    public function readStatusEffect(array &$entity, string $effectType, array $data = []) : bool
     {
         $statusEffects = array_filter($entity['status_effects'], fn($statusEffect) => $statusEffect['type'] == $effectType);
 
         if(count($statusEffects) == 0)
         {return false;}
 
-        $entityName = (isset($entity['monster_name']) ? "monster {$entity['instance_id']} {$entity['monster_name']}" : "hero {$entity['instance_id']} {$entity['hero_name']}");
+        $entityName = "{$entity['entity_type']} {$entity['instance_id']} {$entity['entity_name']}";
         Log::info("use effect on {$entityName}");
 
         foreach ($statusEffects as $statusEffect)
@@ -509,13 +510,16 @@ class EncounterService
                     //['value' => 2, 'unit' => 'turns']
                     if($duration['unit'] != 'turns')
                     {continue;}
+
+                    (int)$duration['value'] -= 1;
                     
-                    $duration -= 1;
+                    $encounter[$entityType][$entity['instance_id']]['status_effects'][$index] = $statusEffect;
 
                     if($duration == 0)
                     {unset($encounter[$entityType][$entity['instance_id']]['status_effects'][$index]);}
 
                 }
+
             }
 
         }

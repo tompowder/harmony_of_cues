@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Services\EncounterService;
 use App\Services\MenuService;
 use App\Services\encounter\AbilityService;
+use Illuminate\Support\Facades\Log;
 use Exception;
 
 class EventService
@@ -81,6 +82,8 @@ class EventService
 
          return $output;
       }, ARRAY_FILTER_USE_BOTH) ?? [];
+
+      Log::debug(count($events));
 
       $allOutput = [];
 

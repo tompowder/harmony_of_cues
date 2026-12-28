@@ -39,7 +39,7 @@ class DisplayEncounterService
 
         $monsterBoxes = array_map(fn(array $monster) => $menuService->createBox(
         [
-            (in_array($monster['instance_id'], $targetMarkers['enemies']) ? '*' : ' ') . "{$monster['monster_name']} ",
+            (in_array($monster['instance_id'], $targetMarkers['enemies']) ? '*' : ' ') . "{$monster['entity_name']} ",
             " HP {$monster['current_stats']['hp']}/{$monster['total_stats']['hp']} ",
         ]), $monsters);
         
@@ -51,7 +51,7 @@ class DisplayEncounterService
 
             $box =
             [
-                $mark . "{$hero['hero_name']} ",
+                $mark . "{$hero['entity_name']} ",
                 " HP {$hero['current_stats']['hp']}/{$hero['total_stats']['hp']} ",
                 " MP {$hero['current_stats']['mp']}/{$hero['total_stats']['mp']} "
             ];

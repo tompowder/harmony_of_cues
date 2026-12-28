@@ -335,3 +335,4 @@ D make it so that quantity in encounter_monsters works
 D make it so that 2 weapon moves can be on the same entity
   make it so that a monster cant slect a dead entity using a single move
   make it so that when an ability has update_trigger that it wont get reset on the next turn
+  useEventContext does not work

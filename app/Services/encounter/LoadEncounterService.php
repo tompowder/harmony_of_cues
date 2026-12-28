@@ -62,7 +62,7 @@ class LoadEncounterService
         leftJoin('level_schemas', 'entities.level_schema_id', '=', 'level_schemas.id')->
         leftJoin('affinities', 'entities.affinity_id', '=', 'affinities.id')->
         leftJoin('abilities', 'entities.ability_id', '=', 'abilities.id')->
-        where('encounter_monsters.encounter_id', '=', 4)->get(); // $encounter->id
+        where('encounter_monsters.encounter_id', '=', 3)->get(); // $encounter->id
 
         $monsterCopy = $monsters;
 
@@ -120,7 +120,7 @@ class LoadEncounterService
         $heroes = session()->get('heroes');
         $monsters = $this->processMonster($totalMonsterData);
         
-        $monsterNames = implode(', ', array_map(fn(array $monster) => $monster['monster_name'], $monsters));
+        $monsterNames = implode(', ', array_map(fn(array $monster) => $monster['entity_name'], $monsters));
 
         $dialogue = $this->MenuService->processDialogue(['type' => 'encounter' ,'id' => 'encounter_start'], ['monster' => $monsterNames]);
 
@@ -213,7 +213,7 @@ class LoadEncounterService
                 'hero_id' => $Hdata->hero_id,
                 'entity_id' => $Hdata->entity_id,
                 'entity_type' => 'hero',
-                'hero_name' => $Hdata->hero_name,
+                'entity_name' => $Hdata->hero_name,
                 'level' => $Hdata->level,
                 'xp' => $Hdata->xp,
                 'base_stats' => [],
@@ -273,7 +273,7 @@ class LoadEncounterService
                 'monster_id' => $Mondata->monster_id,
                 'entity_id' => $Mondata->entity_id,
                 'entity_type' => 'monster',
-                'monster_name' => $Mondata->monster_name,
+                'entity_name' => $Mondata->monster_name,
                 'level' => $Mondata->random_level,
                 'base_stats' => [],
                 'equipment_stats' => [],
